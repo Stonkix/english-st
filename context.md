@@ -1,20 +1,29 @@
 # English ST — контекст проекта
 
-Снимок состояния на 23 ноября 2026 года. [Правила работы и журнал интерфейса](AGENTS.md).
+Снимок состояния на 29 ноября 2026 года. [Правила работы и журнал интерфейса](AGENTS.md).
 
 ## Репозиторий и рабочая копия
 
-- Репозиторий [Stonkix/english-st](https://github.com/Stonkix/english-st), основная ветка `main`. Коммит [`0f9bff4`](https://github.com/Stonkix/english-st/commit/0f9bff43089456e7bc53d842a56c6acdb56b9b75) зафиксировал правый клик, пакет ниже расширил чат и обновил резервное копирование.
-- Актуальная локальная копия с чатом находится в `C:/Users/alexa/Desktop/english-st/.claude/worktrees/codex-deleted-chat`. Родительская папка `english-st` содержит отдельную старую копию со своими правками. Перед работой сверяй `git status --short --branch` и последний коммит в актуальной копии.
+- Репозиторий [Stonkix/english-st](https://github.com/Stonkix/english-st), основная ветка `main`. Предыдущий базовый коммит на `origin/main` — [`a8e45cd`](https://github.com/Stonkix/english-st/commit/a8e45cd).
+- Рабочая папка проекта — `C:/Users/alexa/Desktop/english-st`, ветка `main`. Разработка ведётся в этой папке. После проверки изменения публикуются в `main`. Перед работой сверяй `git status --short --branch` и последний коммит.
 - Стек проекта — FastAPI, Jinja, SQLAlchemy, Alembic, HTMX, обычные CSS и JavaScript. Интерфейс англоязычный. Сервер работает через nginx и systemd, приложение обслуживает один процесс Uvicorn. WebSocket-подключения чата распределяются внутри этого процесса.
 
 ## Что реализовано
 
+### Друзья, группы, магазин и визиты
+
+- Во вкладке **Profile** и на `/friends` ученик видит одногруппников и учителя, а учитель видит учеников своих групп (кнопка **Visit** ведёт в профиль `/users/{id}`). Через **New chat** можно открыть личную или групповую переписку; чат появляется в списке **Chats** после первого сообщения.
+- Ученик и учитель работают в 5-вкладочной навигации (**Home**, **Chats**, **Ranking** / **My Groups**, **Shop**, **Profile**; у администратора дополнительно **School**). На главной ученика `/` серия дней и `Today's assignment` расположены рядом (50/50 на широком экране), а начисления/списания штампов вынесены ниже отдельным блоком.
+- У учителя на главной `/teacher` отображаются уведомления о питомцах, список групп и лента активности учеников. В **My Groups** (`/teacher/groups`) под списком групп свёрнута кнопка **Create group**, а ниже отдельным разделом размещён переход **Assignments & tests** (`/tasks`). В карточке группы (`/teacher/groups/{id}`) есть карандашик переименования названия, кнопка **Ranking** (с возвратом обратно на `/ranking?group_id=…`) и свёрнутая форма **Add student**.
+- В карточке ученика (`/teacher/students/{id}`) под шапкой с логином находится свёрнутый двухколоночный блок **Edit student profile**: слева редактируются имя, фамилия, группа, **About me** и удаление из группы; справа — загрузка/удаление аватара, запреты на смену фото и история прежних фото. Удалённого ученика можно сразу перевести в другую группу; при удалении аккаунт и данные сохраняются.
+- В магазине (`/shop`) остались карусель питомцев (первым идёт кот) и корм за монеты; для учителей покупки бесплатны, а при попытке взять питомца с пустым именем показывается встроенная подсказка без блокировки кнопки. Обмен штампов между собой и обмен штампов на монеты (1 / 10 / 25 или курс `StampType.coin_rate` у админа) объединены на `/stamps` (вкладка навигации подсвечивает **Home**, переход по клику на штампы/монеты). **Групповые призы и заявки (`shop_items`, `orders`, `/orders`, `/shop/groups/{id}`) полностью удалены в миграции `0020`** как выведенный функционал.
+- Все пользователи могут редактировать своё имя по карандашику в шапке `/profile`, заполнять раздел **About me** и открывать доступные профили (`/users/{id}`): видны аватар, имя, **About me** и питомцы. Отдельные кнопки `Care for pets` и `My stamps and activity` в профиле убраны (переход идёт кликом по питомцу или балансам); в **Settings** оставлены **Change password** и **Sign out**.
+
 ### Рейтинг и профиль
 
 - Рейтинг группы показывает имя, заработанные штампы по видам в формате «значок: количество» и очки справа. Первое место выделено золотом, второе серебром, третье бронзой. Ученики с одинаковыми очками делят место.
-- В рейтинг входят операции `manual` и `daily` по активным ученикам. Для каждого вида количество умножается на `StampType.ranking_points`. Ученик видит свою группу, учитель — доступные ему группы, администратор может выбрать другую группу.
-- Фото, имя и логин собраны в карточке профиля. Круглый аватар открывает выбор файла, выбранное фото отправляется автоматически. На компьютере подсказка доступна при наведении или фокусе, на телефоне — сразу. Удаление фото использует подтверждение внутри сайта. Загрузка и удаление подчиняются действующим ограничениям на смену фото.
+- В рейтинг входят операции `manual` и `daily` по активным ученикам. Для каждого вида количество умножается на `StampType.ranking_points`. Ученик видит свою группу, учитель — доступные ему группы (с кнопкой возврата в карточку группы), администратор может выбрать любую группу.
+- Фото, имя с карандашиком и логин собраны в карточке профиля. Круглый аватар открывает выбор файла, выбранное фото отправляется автоматически. На компьютере подсказка доступна при наведении или фокусе, на телефоне — сразу. Удаление фото использует подтверждение внутри сайта. Загрузка и удаление подчиняются действующим ограничениям на смену фото.
 - Форма смены пароля и требования находятся под **Change password**. Ошибка раскрывает форму, успешная смена показывает отдельное уведомление.
 
 ### Чат
@@ -40,18 +49,21 @@
 
 | Задача | Файлы |
 | --- | --- |
+| Монеты, друзья и визиты | [app/coins.py](app/coins.py), [app/social.py](app/social.py), [app/templates/chat/friends.html](app/templates/chat/friends.html), [app/templates/user_profile.html](app/templates/user_profile.html) |
+| Учитель: главная, группы и ученики | [app/routes/teacher.py](app/routes/teacher.py), [app/templates/teacher/home.html](app/templates/teacher/home.html), [app/templates/teacher/groups.html](app/templates/teacher/groups.html), [app/templates/teacher/group.html](app/templates/teacher/group.html), [app/templates/teacher/student.html](app/templates/teacher/student.html) |
+| Штампы, монеты и магазин питомцев | [app/routes/daily.py](app/routes/daily.py), [app/routes/shop.py](app/routes/shop.py), [app/routes/pets.py](app/routes/pets.py), [app/templates/student/stamps.html](app/templates/student/stamps.html), [app/templates/shop/student.html](app/templates/shop/student.html) |
 | Рейтинг и веса штампов | [app/routes/ranking.py](app/routes/ranking.py), [app/templates/ranking.html](app/templates/ranking.html), [0012_stamp_ranking.py](alembic/versions/0012_stamp_ranking.py) |
 | Чат, права, WebSocket и реакции | [app/routes/chat.py](app/routes/chat.py), [app/chat.py](app/chat.py), [app/models/chat.py](app/models/chat.py), [app/static/js/chat.js](app/static/js/chat.js) |
-| Профиль, диалоги и HTMX | [app/templates/profile.html](app/templates/profile.html), [app/templates/base.html](app/templates/base.html), [app/templates/partials/nav.html](app/templates/partials/nav.html), [app/static/js/app.js](app/static/js/app.js), [app/static/css/app.css](app/static/css/app.css) |
-| Развёртывание | [deploy/update.sh](deploy/update.sh), [deploy/englishst.service](deploy/englishst.service), [deploy/backup.sh](deploy/backup.sh) |
+| Профиль, диалоги и HTMX | [app/routes/profile.py](app/routes/profile.py), [app/templates/profile.html](app/templates/profile.html), [app/templates/base.html](app/templates/base.html), [app/templates/partials/nav.html](app/templates/partials/nav.html), [app/static/js/app.js](app/static/js/app.js), [app/static/css/app.css](app/static/css/app.css) |
+| Локальный preview и развёртывание | [deploy/local_preview.py](deploy/local_preview.py), [app/routes/local_preview.py](app/routes/local_preview.py), [deploy/update.sh](deploy/update.sh), [deploy/englishst.service](deploy/englishst.service), [deploy/backup.sh](deploy/backup.sh) |
 
 ## Сервер и проверка
 
 - По журналу пользователя сервер переведён на PostgreSQL. После переключения были успешны чтение через ORM, `/healthz` и `/login`. Публикация текущей версии в GitHub подтверждена. Какой коммит установлен на сервере после выданных команд, в рабочем журнале не подтверждено.
 - Каталог приложения на сервере — `/srv/englishst`, сервис — `englishst`, локальный адрес приложения — `127.0.0.1:8002`. Скрипт обновляет текущую ветку с `--ff-only`, ставит зависимости, запускает Alembic и перезапускает сервис. Данные подключения берутся из действующей конфигурации сервера.
-- Последняя ревизия Alembic — `0016`. Ревизии `0012`–`0014` добавляют веса рейтинга и виды реакций. `0015` вводит уникальный идентификатор отправки в пределах комнаты и автора, `0016` связывает ответ с оригиналом. На отдельных базах PostgreSQL 17 и SQLite проверено сохранение прежних реакций при обновлении схемы.
+- Последняя ревизия Alembic — `0020`. Ревизии `0012`–`0014` добавляют веса рейтинга и виды реакций. `0015` вводит уникальный идентификатор отправки в пределах комнаты и автора, `0016` связывает ответ с оригиналом, `0017` хранит `removed_from_group_id` для возврата удалённого ученика, `0018` переводит цены в монеты, `0019` добавляет поле `bio` для раздела «Обо мне», `0020` удаляет таблицы `orders`, `shop_items` и столбец `stamp_transactions.order_id` (выведенные заказы группы). На отдельных базах PostgreSQL 17 и SQLite проверено сохранение прежних реакций при обновлении схемы.
 - `deploy/backup.sh` сохраняет PostgreSQL-дамп или SQLite-копию и архив медиа в одну закрытую папку. PostgreSQL-дамп проверяется через `pg_restore --list`. Проверено восстановление базы PostgreSQL и чтение архива медиа на синтетических данных. Рабочая задача cron и её результаты пока не подтверждены.
-- На этапе HTMX прошли 168 автотестов и проверка Chrome с локальным сервером. После корректировки жеста прошёл 41 автотест. В Chrome на ширинах 320, 390 и 1365 px проверены правый и левый клик, удержание, короткий тап, ссылка на фото и действия меню.
+- После финальной правки прошли все **610 автотестов** (`pytest -q`), проверка шаблонов Jinja и кодировки UTF-8/LF; в браузере (Chrome, `1280x800` и `375x812`) на `deploy/local_preview.py` проверены сценарии ученика и учителя, 5-вкладочное меню, инлайн-редактирование имён, двухколоночная карточка ученика, свёрнутая форма `Create group` и раздел `Assignments & tests`.
 
 Обычное обновление и проверка запуска
 

@@ -11,7 +11,7 @@ from app.models.chat import (
 )
 from app.models.pets import Pet, PetCare, PetConfig, PetFood, PetSpecies
 from app.models.security import LoginAttempt, Session
-from app.models.shop import Order, ShopItem
+# Group shop models (ShopItem, Order) were removed in migration 0020.
 from app.models.stamps import ConversionRule, DailyReward, StampTransaction, StampType, StampVariant
 from app.models.tasks import (
     LEVELS,
@@ -49,7 +49,6 @@ __all__ = [
     "GroupPool",
     "GroupTopicQuota",
     "LoginAttempt",
-    "Order",
     "Pet",
     "PetCare",
     "PetConfig",
@@ -59,7 +58,6 @@ __all__ = [
     "Question",
     "ReplacementWord",
     "Session",
-    "ShopItem",
     "StampTransaction",
     "StampType",
     "StampVariant",

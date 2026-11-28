@@ -3,6 +3,10 @@
 
 {% block content %}
 <section class="page">
+  {% if user.role != "student" %}
+    {% if group %}<a class="back-link" href="/teacher/groups/{{ group.id }}">← {{ group.name }}</a>
+    {% else %}<a class="back-link" href="/teacher/groups">← My groups</a>{% endif %}
+  {% endif %}
   <div>
     <h1>Ranking</h1>
     {% if group %}<p class="muted">{{ group.name }}</p>{% endif %}
@@ -30,7 +34,7 @@
     <li value="{{ row.rank }}" class="list-item ranking-entry{% if row.student_id == user.id %} ranking-self{% endif %}">
       <strong class="ranking-place">#{{ row.rank }}</strong>
       <span class="list-item-main">
-        <strong>{{ row.name }}</strong>
+        <strong><a class="ranking-link" href="{{ '/profile' if row.student_id == user.id else '/users/' ~ row.student_id }}">{{ row.name }}</a></strong>
         {% if row.student_id == user.id %}<small>You</small>{% endif %}
       </span>
       <span class="ranking-stamps">

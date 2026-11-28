@@ -84,12 +84,11 @@ def check_rate(user: User) -> None:
 # ---------- комнаты и права ----------
 
 
-def _get_or_create(db: DbSession, **target) -> ChatRoom:
+def _get_or_create(db: DbSession, kind: str, **target) -> ChatRoom:
     stmt = select(ChatRoom).filter_by(**target)
     room = db.scalar(stmt)
     if room is not None:
         return room
-    kind = "group" if "group_id" in target else "direct"
     db.add(ChatRoom(kind=kind, **target))
     try:
         db.commit()
@@ -99,11 +98,11 @@ def _get_or_create(db: DbSession, **target) -> ChatRoom:
 
 
 def group_room(db: DbSession, group_id: int) -> ChatRoom:
-    return _get_or_create(db, group_id=group_id)
+    return _get_or_create(db, "group", group_id=group_id)
 
 
 def direct_room(db: DbSession, student_id: int) -> ChatRoom:
-    return _get_or_create(db, student_id=student_id)
+    return _get_or_create(db, "direct", student_id=student_id)
 
 
 def room_teacher_id(db: DbSession, room: ChatRoom) -> int | None:
@@ -150,22 +149,17 @@ def participants(db: DbSession, room: ChatRoom) -> dict[int, bool]:
 
 
 def rooms_for(db: DbSession, user: User) -> list[ChatRoom]:
-    """Комнаты пользователя (создаются при первом обращении): ученику — группа и учитель, учителю — все свои."""
+    """Доступные комнаты, в которых уже есть сообщения."""
+    stmt = select(ChatRoom).where(select(ChatMessage.id).where(ChatMessage.room_id == ChatRoom.id).exists())
     if user.role == "student":
         if user.group_id is None:
             return []
-        return [group_room(db, user.group_id), direct_room(db, user.id)]
-    stmt = select(Group).order_by(Group.name, Group.id)
-    if user.role != "admin":
-        stmt = stmt.where(Group.teacher_id == user.id)
-    rooms = []
-    for group in db.scalars(stmt).all():
-        rooms.append(group_room(db, group.id))
-        students = sorted(
-            (s for s in group.students if s.is_active), key=lambda s: (s.last_name, s.first_name, s.id)
-        )
-        rooms.extend(direct_room(db, s.id) for s in students)
-    return rooms
+        stmt = stmt.where((ChatRoom.group_id == user.group_id) | (ChatRoom.student_id == user.id))
+    if user.role == "teacher":
+        groups = select(Group.id).where(Group.teacher_id == user.id)
+        students = select(User.id).where(User.group_id.in_(groups), User.role == "student", User.is_active.is_(True))
+        stmt = stmt.where(ChatRoom.group_id.in_(groups) | ChatRoom.student_id.in_(students))
+    return list(db.scalars(stmt))
 
 
 def room_title(db: DbSession, room: ChatRoom, viewer: User) -> str:

@@ -9,7 +9,7 @@ import threading
 from datetime import timedelta
 from dataclasses import dataclass, field
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session as DbSession
 
 from app.models import Attempt, ConversionRule, DailyReward, StampTransaction, StampType, StampVariant, User
@@ -27,7 +27,7 @@ COLORS = {
 }
 REASON_TEXT = {
     "manual": "Awarded by your teacher", "penalty": "Removed by your teacher", "daily": "Assignment reward", "order": "Shop redemption", "refund": "Refund",
-    "conversion": "Exchange", "pet": "Pet", "pet_food": "Pet food",
+    "conversion": "Exchange", "pet": "Pet", "pet_food": "Pet food", "coins": "Exchanged for coins",
 }
 # подсказки причины в форме «Забрать штампики» (учитель может написать свою)
 PENALTY_REASON_SWEARING = "For swearing"
@@ -40,6 +40,12 @@ COMMENT_MAX = 200
 REWARD_MAX = 100
 
 BALANCE_LOCK = threading.Lock()
+
+
+def lock_balance(db: DbSession, user: User) -> None:
+    """Serialize balance changes on PostgreSQL and SQLite, and refresh the wallet."""
+    db.execute(update(User).where(User.id == user.id).values(coin_balance=User.coin_balance))
+    db.refresh(user, ["coin_balance"])
 
 
 class StampError(ValueError):
@@ -164,6 +170,18 @@ def recent_penalties(db: DbSession, student_id: int, days: int = 3) -> list[Stam
         .where(StampTransaction.student_id == student_id, StampTransaction.reason == "penalty",
                StampTransaction.created_at >= since)
         .order_by(StampTransaction.id.desc())
+    ))
+
+
+def recent_notices(db: DbSession, student_id: int, days: int = 3, limit: int = 6) -> list[StampTransaction]:
+    """Последние начисления и списания учителя — показываются ученику на главной."""
+    since = utcnow() - timedelta(days=days)
+    return list(db.scalars(
+        select(StampTransaction)
+        .where(StampTransaction.student_id == student_id, StampTransaction.reason.in_(("manual", "penalty")),
+               StampTransaction.created_at >= since)
+        .order_by(StampTransaction.id.desc())
+        .limit(limit)
     ))
 
 
@@ -316,6 +334,7 @@ def exchange(db: DbSession, student: User, rule_id: int, times: int = 1) -> Stam
         raise StampError(f"Choose 1–{EXCHANGE_TIMES_MAX} exchanges at a time")
     cost, gain = rule.from_amount * times, rule.to_amount * times
     with BALANCE_LOCK:
+        lock_balance(db, student)
         have = balance_of(db, student.id, rule.from_type_id)
         if have < cost:
             raise StampError(f"You need {cost} ({rule.from_type.display_name}) and have {have}")

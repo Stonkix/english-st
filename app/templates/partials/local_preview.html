@@ -1,0 +1,10 @@
+<details class="local-preview" open>
+  <summary>Local admin</summary>
+  <form method="post" action="/local-preview/switch" data-once>
+    {% for role, label in [("student", "Student"), ("teacher", "Teacher")] %}
+    {% set current = user and user.role == role %}
+    <button class="btn {{ 'btn-primary' if current else 'btn-secondary' }}" type="submit"
+            name="role" value="{{ role }}"{% if current %} aria-current="true"{% endif %}>{{ label }}</button>
+    {% endfor %}
+  </form>
+</details>

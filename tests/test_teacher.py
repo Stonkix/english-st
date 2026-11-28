@@ -2,9 +2,10 @@ import re
 
 from fastapi.testclient import TestClient
 
+from app import chat
 from app.auth import login_guard
 from app.main import app
-from app.models import Group, User
+from app.models import Group, StampTransaction, StampType, User
 from tests.factories import login_as, make_group, make_user, seed_filter
 
 
@@ -185,8 +186,12 @@ def test_create_group(client, db):
 
 def test_create_group_requires_name(client, db):
     setup_teacher(client, db)
+    groups_html = client.get("/teacher/groups").text
+    assert 'profile-password-toggle">Create group</summary>' in groups_html
+    assert '<details class="profile-password" open>' not in groups_html
+    assert groups_html.index("Create group</summary>") < groups_html.index('href="/tasks"')
     r = client.post("/teacher/groups", data={"name": "   "})
-    assert r.status_code == 200 and "Enter a group name" in r.text
+    assert r.status_code == 200 and "Enter a group name" in r.text and '<details class="profile-password" open>' in r.text
     assert db.query(Group).count() == 1
 
 
@@ -320,6 +325,57 @@ def test_move_only_to_own_group(client, db):
     assert r.status_code == 404
 
 
+def test_remove_and_restore_student_keeps_account_and_progress(client, db):
+    _, group = setup_teacher(client, db)
+    student = make_user(db, login="kid", group=group)
+    stamp_type = StampType(name="Test stamp", color="green", icon="star")
+    db.add(stamp_type)
+    db.flush()
+    stamp = StampTransaction(student_id=student.id, stamp_type_id=stamp_type.id, amount=3, reason="manual")
+    db.add(stamp)
+    db.commit()
+
+    base = f"/teacher/groups/{group.id}/students/{student.id}"
+    classroom = chat.group_room(db, group.id)
+    direct = chat.direct_room(db, student.id)
+    kid = kid_client()
+    assert f'{base}/remove' in client.get(f"/teacher/students/{student.id}").text
+    assert client.post(f"{base}/remove", follow_redirects=False).status_code == 303
+
+    db.refresh(student)
+    assert student.group_id is None and student.removed_from_group_id == group.id and student.is_active
+    assert kid.get("/profile", follow_redirects=False).status_code == 200
+    assert kid.get(f"/chat/{classroom.id}").status_code == 404
+    assert kid.get(f"/chat/{direct.id}").status_code == 404
+    page = client.get(f"/teacher/groups/{group.id}").text
+    assert 'data-login="kid"' not in page and f"{base}/restore" in page
+    assert client.post(f"{base}/remove").status_code == 404
+
+    assert client.post(f"{base}/restore", follow_redirects=False).status_code == 303
+    db.refresh(student)
+    db.refresh(stamp)
+    assert student.group_id == group.id and student.removed_from_group_id is None and student.is_active
+    assert stamp.student_id == student.id and stamp.amount == 3
+    assert kid.get(f"/chat/{classroom.id}").status_code == 200
+    assert kid.get(f"/chat/{direct.id}").status_code == 200
+    assert client.post(f"{base}/restore").status_code == 404
+
+
+def test_student_membership_changes_require_group_ownership(client, db):
+    teacher, group = setup_teacher(client, db)
+    second_group = make_group(db, teacher, name="Second class")
+    student = make_user(db, group=group)
+    outsider = make_user(db, role="teacher")
+    base = f"/teacher/groups/{group.id}/students/{student.id}"
+    login_as(client, outsider.login)
+    assert client.post(f"{base}/remove").status_code == 404
+    login_as(client, teacher.login)
+    assert client.post(f"{base}/remove", follow_redirects=False).status_code == 303
+    assert client.post(f"/teacher/groups/{second_group.id}/students/{student.id}/restore").status_code == 404
+    login_as(client, outsider.login)
+    assert client.post(f"{base}/restore").status_code == 404
+
+
 def test_create_student_rejects_bad_name(client, db):
     seed_filter(db)
     t, g = setup_teacher(client, db)
@@ -328,3 +384,91 @@ def test_create_student_rejects_bad_name(client, db):
     assert db.query(User).filter_by(role="student").count() == 0
     assert new_student(client, g, first_name="Мандарин", login="ok.login2").status_code == 200
     assert db.query(User).filter_by(login="ok.login2").count() == 1
+
+
+def test_teacher_views_and_edits_student_bio_and_sees_previous_photos(client, db):
+    from io import BytesIO
+    from PIL import Image
+
+    seed_filter(db)
+    _, group = setup_teacher(client, db)
+    student = make_user(db, login="kid", group=group)
+    student.bio = "Old bio"
+    db.commit()
+
+    def _jpeg():
+        b = BytesIO()
+        Image.new("RGB", (600, 600), "red").save(b, "JPEG")
+        return b.getvalue()
+
+    # Teacher uploads two avatars so the first moves to Previous photos.
+    assert client.post(f"/teacher/students/{student.id}/avatar", files={"photo": ("a.jpg", _jpeg(), "image/jpeg")}).status_code == 200
+    assert client.post(f"/teacher/students/{student.id}/avatar", files={"photo": ("b.jpg", _jpeg(), "image/jpeg")}).status_code == 200
+
+    page = client.get(f"/teacher/students/{student.id}").text
+    assert "Old bio" in page and "Previous photos" in page and "Replaced on" in page
+
+    bad = client.post(f"/teacher/students/{student.id}/edit", data={
+        "first_name": student.first_name, "last_name": student.last_name, "group_id": str(group.id), "bio": "Сука",
+    })
+    assert "Choose different wording for About me" in bad.text
+
+    ok = client.post(f"/teacher/students/{student.id}/edit", data={
+        "first_name": "Updated", "last_name": "Kid", "group_id": str(group.id), "bio": "Likes chess and English",
+    })
+    assert "Changes saved" in ok.text and "Likes chess and English" in ok.text
+    db.refresh(student)
+    assert (student.first_name, student.last_name, student.bio) == ("Updated", "Kid", "Likes chess and English")
+
+
+def test_teacher_can_reassign_removed_student_and_sees_pets_and_activity_on_home(client, db):
+    from datetime import timedelta
+    from app import pets
+    from app.models import Attempt, PetConfig, PetSpecies, StampType
+    from app.timeutil import moscow_today, utcnow
+    from app import stamps
+
+    teacher, g1 = setup_teacher(client, db)
+    g2 = make_group(db, teacher, name="Second class")
+    kid = make_user(db, login="kid", group=g1, first_name="Tom", last_name="Hardy")
+    inactive = make_user(db, login="off", group=g1, is_active=False)
+    cat = PetSpecies(code="cat", name="Кошечка", price=15, sort_order=1)
+    star = StampType(name="Common", icon="star", color="yellow", ranking_points=1)
+    db.add_all([cat, PetConfig(id=1), star])
+    db.commit()
+
+    # Removed student can still be opened and moved directly into another group.
+    assert client.post(f"/teacher/groups/{g1.id}/students/{kid.id}/remove", follow_redirects=False).status_code == 303
+    card = client.get(f"/teacher/students/{kid.id}")
+    assert card.status_code == 200 and "Removed from group" in card.text
+    assert client.post(f"/teacher/students/{kid.id}/edit", data={
+        "first_name": "Tom", "last_name": "Hardy", "group_id": str(g2.id),
+    }).status_code == 200
+    db.refresh(kid)
+    assert kid.group_id == g2.id and kid.removed_from_group_id is None
+
+    # Teacher home shows active student counts only, teacher pet reminder, and student activity feed.
+    pets.buy_pet(db, teacher, cat.id, "Whiskers", today=moscow_today() - timedelta(days=1))
+    stamps.give(db, teacher, kid, star.id, 3)
+    db.add(Attempt(
+        student_id=kid.id, date=moscow_today(), source="pool", question_ids=[1, 2],
+        correct_count=2, total_count=2, finished_at=utcnow(),
+    ))
+    db.commit()
+
+    home = client.get("/teacher").text
+    for href in ('href="/teacher"', 'href="/teacher/groups"', 'href="/chat"', 'href="/shop"', 'href="/profile"'):
+        assert href in home
+    assert "0 students" in home and "1 student" in home  # g1 has only inactive student
+    assert "Your pets need care" in home and "Whiskers" in home
+    assert "Recent student activity" in home and "Tom Hardy" in home and "Completed assignment" in home
+    assert inactive.full_name not in home
+
+    # Group page includes compact Add student form, inline rename pencil, and Ranking link (no Group ranking or Group shop).
+    g2_page = client.get(f"/teacher/groups/{g2.id}").text
+    assert "Add student" in g2_page and 'aria-label="Rename group"' in g2_page
+    assert ">Ranking</a>" in g2_page and "Group ranking" not in g2_page
+    assert f"/shop/groups/{g2.id}" not in g2_page
+    assert f'href="/teacher/groups/{g2.id}"' in client.get(f"/ranking?group_id={g2.id}").text
+    student_card = client.get(f"/teacher/students/{kid.id}").text
+    assert "Edit student profile" in student_card and "student-edit-grid" in student_card

@@ -20,6 +20,7 @@ from app.routes.chat import is_json_path as is_chat_json_path
 from app.routes.chat import router as chat_router
 from app.routes.daily import JSON_PATHS
 from app.routes.daily import router as daily_router
+from app.routes.local_preview import router as local_preview_router
 from app.routes.media import router as media_router
 from app.routes.pets import router as pets_router
 from app.routes.profile import router as profile_router
@@ -156,6 +157,8 @@ app.include_router(tasks_router)
 app.include_router(school_router)
 app.include_router(shop_router)
 app.include_router(pets_router)
+if settings.preview_enabled:
+    app.include_router(local_preview_router)
 setup_admin(app)  # /admin — sqladmin, вход по сессии сайта (только admin)
 
 

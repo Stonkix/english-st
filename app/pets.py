@@ -13,10 +13,11 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as DbSession
 
-from app.models import Pet, PetCare, PetConfig, PetFood, PetSpecies, StampTransaction, StampType, User
+from app import coins
+from app.models import Pet, PetCare, PetConfig, PetFood, PetSpecies, User
 from app.params import MAX_ID
 from app.profanity import contains_profanity, load_filter
-from app.stamps import BALANCE_LOCK, balance_of
+from app.stamps import BALANCE_LOCK, lock_balance
 from app.timeutil import moscow_today
 
 NAME_MAX = 20
@@ -39,10 +40,7 @@ def config(db: DbSession) -> PetConfig:
     """Настройки (одна строка). Если её нет (чистая база), создаётся по умолчанию с валютой «Обычный»."""
     cfg = db.get(PetConfig, 1)
     if cfg is None:
-        common = db.scalar(select(StampType).where(StampType.name == "Обычный")) or db.scalar(
-            select(StampType).order_by(StampType.sort_order, StampType.id)
-        )
-        cfg = PetConfig(id=1, price_type_id=common.id if common else None)
+        cfg = PetConfig(id=1)
         db.add(cfg)
         try:
             db.commit()
@@ -56,7 +54,7 @@ def species_list(db: DbSession, active_only: bool = True) -> list[PetSpecies]:
     stmt = select(PetSpecies).order_by(PetSpecies.sort_order, PetSpecies.id)
     if active_only:
         stmt = stmt.where(PetSpecies.is_active.is_(True))
-    return list(db.scalars(stmt))
+    return sorted(db.scalars(stmt), key=lambda sp: (sp.code != "cat", sp.sort_order, sp.id))
 
 
 def living_pets(db: DbSession, student_id: int) -> list[Pet]:
@@ -76,22 +74,11 @@ def food(db: DbSession, student_id: int) -> int:
     return row.portions if row else 0
 
 
-def _currency(db: DbSession, cfg: PetConfig) -> StampType:
-    currency = db.get(StampType, cfg.price_type_id) if cfg.price_type_id else None
-    if currency is None or not currency.is_active:
-        raise PetError("Pets are currently unavailable")
-    return currency
-
-
-def _pay(db: DbSession, student: User, currency: StampType, cost: int, reason: str, comment: str) -> None:
-    """Списание под BALANCE_LOCK (вызывающий держит замок): не хватает — PetError."""
-    have = balance_of(db, student.id, currency.id)
-    if have < cost:
-        raise PetError(f"You need {cost} ({currency.display_name}) and have {have}")
-    db.add(StampTransaction(
-        student_id=student.id, stamp_type_id=currency.id, amount=-cost, reason=reason, comment=comment,
-        actor_id=student.id,
-    ))
+def _pay(owner: User, cost: int) -> None:
+    try:
+        coins.spend(owner, cost)
+    except coins.CoinError as exc:
+        raise PetError(str(exc)) from exc
 
 
 # ---------- покупки ----------
@@ -108,15 +95,14 @@ def buy_pet(db: DbSession, student: User, species_id: int, name: str, today: dat
         raise PetError(f"The name must be at most {NAME_MAX} characters")
     if contains_profanity(name, load_filter(db)):
         raise PetError("Choose a different name for your pet")
-    cfg = config(db)
-    currency = _currency(db, cfg)
     with BALANCE_LOCK:
+        lock_balance(db, student)
         alive = db.scalar(select(Pet.id).where(
             Pet.student_id == student.id, Pet.species_id == species.id, Pet.ran_away_on.is_(None)
         ))
         if alive is not None:
             raise PetError(f"You already have this type of pet")
-        _pay(db, student, currency, species.price, "pet", f"{species.display_name} “{name}”")
+        _pay(student, species.price)
         pet = Pet(student_id=student.id, species_id=species.id, name=name, bought_on=today or moscow_today())
         db.add(pet)
         db.commit()
@@ -128,14 +114,14 @@ def buy_food(db: DbSession, student: User, packs: int) -> int:
     if not 1 <= packs <= PACKS_MAX:
         raise PetError("Choose how many packs to buy")
     cfg = config(db)
-    currency = _currency(db, cfg)
     with BALANCE_LOCK:
+        lock_balance(db, student)
         row = db.get(PetFood, student.id)
         have = row.portions if row else 0
         add = packs * cfg.food_pack_size
         if have + add > cfg.food_max:
             raise PetError(f"You can store up to {cfg.food_max} portions and already have {have}")
-        _pay(db, student, currency, packs * cfg.food_pack_price, "pet_food", f"Food: {add} portions")
+        _pay(student, packs * cfg.food_pack_price)
         if row is None:
             db.add(PetFood(student_id=student.id, portions=add))
         else:
@@ -167,6 +153,7 @@ def _own_living(db: DbSession, student: User, pet_id: int) -> Pet:
 def feed(db: DbSession, student: User, pet_id: int, today: date | None = None) -> PetCare:
     day = today or moscow_today()
     with _CARE_LOCK:
+        lock_balance(db, student)
         pet = _own_living(db, student, pet_id)
         care = _care(db, pet.id, day, create=True)
         if care.feedings >= FEEDINGS_PER_DAY:
@@ -183,6 +170,7 @@ def feed(db: DbSession, student: User, pet_id: int, today: date | None = None) -
 def clean(db: DbSession, student: User, pet_id: int, today: date | None = None) -> PetCare:
     day = today or moscow_today()
     with _CARE_LOCK:
+        lock_balance(db, student)
         pet = _own_living(db, student, pet_id)
         care = _care(db, pet.id, day, create=True)
         if care.cleaned:

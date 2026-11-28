@@ -21,12 +21,14 @@ def _school(db):
     return t, g, s1, s2
 
 
-def test_student_rooms_created_once(db):
+def test_student_room_list_contains_only_conversations_with_messages(db):
     t, g, s1, _ = _school(db)
-    rooms = chat.rooms_for(db, s1)
-    assert [r.kind for r in rooms] == ["group", "direct"]
-    assert rooms[0].group_id == g.id and rooms[1].student_id == s1.id
-    assert [r.id for r in chat.rooms_for(db, s1)] == [r.id for r in rooms]
+    assert chat.rooms_for(db, s1) == [] and db.query(ChatRoom).count() == 0
+    group_room, direct = chat.group_room(db, g.id), chat.direct_room(db, s1.id)
+    assert chat.rooms_for(db, s1) == []
+    chat.post_text(db, t, direct, "Hello!")
+    assert chat.rooms_for(db, s1) == [direct]
+    assert chat.group_room(db, g.id) == group_room
     assert db.query(ChatRoom).count() == 2
 
 
@@ -34,17 +36,18 @@ def test_student_without_group_has_no_rooms(db):
     assert chat.rooms_for(db, make_user(db, login="lonely")) == []
 
 
-def test_teacher_sees_group_and_each_student(db):
+def test_teacher_sees_active_chats_in_own_groups(db):
     t, g, s1, s2 = _school(db)
     make_user(db, login="off", group=g, is_active=False)
     other = make_user(db, role="teacher", login="other")
-    make_group(db, other, name="Чужая")
+    other_group = make_group(db, other, name="Чужая")
+    for author, room in ((t, chat.group_room(db, g.id)), (s1, chat.direct_room(db, s1.id)),
+                          (other, chat.group_room(db, other_group.id))):
+        chat.post_text(db, author, room, "Hello!")
     rooms = chat.rooms_for(db, t)
-    assert [(r.kind, r.group_id or r.student_id) for r in rooms] == [
-        ("group", g.id), ("direct", s2.id), ("direct", s1.id),  # ученики по фамилии
-    ]
+    assert {(r.kind, r.group_id or r.student_id) for r in rooms} == {("group", g.id), ("direct", s1.id)}
     admin = make_user(db, role="admin", login="adm")
-    assert len(chat.rooms_for(db, admin)) == 4
+    assert len(chat.rooms_for(db, admin)) == 3
 
 
 def test_access_rules(db):

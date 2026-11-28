@@ -143,14 +143,18 @@ def test_student_forbidden_on_tasks(client, db):
     assert post_q(client, pool, "text_input", {"prompt": "p", "accepted": "a"}).status_code == 403
 
 
-def test_nav_has_tasks_for_teacher_and_admin_only(client, db):
+def test_tasks_link_shown_for_teacher_and_admin_only(client, db):
     make_user(db, role="admin", login="adm")
     g = make_group(db, make_user(db, role="teacher", login="teach1"))
     make_user(db, login="kid", group=g)
-    for who, shown in (("teach1", True), ("adm", True), ("kid", False)):
+    for who in ("teach1", "adm"):
         login_as(client, who)
-        assert ('href="/tasks"' in client.get("/profile").text) is shown, who
+        assert 'href="/tasks"' in client.get("/teacher/groups").text, who
         client.post("/logout")
+    login_as(client, "kid")
+    assert 'href="/tasks"' not in client.get("/").text
+    assert 'href="/tasks"' not in client.get("/profile").text
+    client.post("/logout")
 
 
 # ---------- вопросы ----------

@@ -4,17 +4,57 @@
 
 {% block content %}
 <section class="page teacher-page">
-  <a class="back-link" href="/teacher">← All groups</a>
-  <div>
-    <h1>{{ group.name }}</h1>
+  <a class="back-link" href="/teacher/groups">← All groups</a>
+  <div class="inline-edit" data-inline-edit>
+    <div class="inline-edit-row inline-edit-row-start" data-edit-display{% if rename_error %} hidden{% endif %}>
+      <h1>{{ group.name }}</h1>
+      <button class="edit-pencil-btn" type="button" data-edit-open aria-label="Rename group" title="Rename group">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>
+      </button>
+    </div>
+    <form class="card inline-edit-form" method="post" action="/teacher/groups/{{ group.id }}/rename" data-edit-form data-once{% if not rename_error %} hidden{% endif %}>
+      {% if rename_error %}
+      <div class="alert-error" role="alert"><p>{{ rename_error }}</p></div>
+      {% endif %}
+      <div class="field">
+        <label for="group-name">Group name</label>
+        <input id="group-name" name="name" value="{{ rename_value if rename_value is defined else group.name }}" maxlength="50" autocomplete="off" required>
+      </div>
+      <div class="inline-edit-actions">
+        <button class="btn btn-primary btn-sm" type="submit">Save name</button>
+        <button class="btn btn-secondary btn-sm" type="button" data-edit-cancel>Cancel</button>
+      </div>
+    </form>
     {% if user.role == "admin" %}<p class="muted">Teacher: {{ group.teacher.full_name }}</p>{% endif %}
   </div>
 
-  <a class="btn btn-primary btn-block" href="/teacher/groups/{{ group.id }}/students/new">Add student</a>
-  <a class="btn btn-secondary btn-block" href="/tasks/groups/{{ group.id }}">Group assignments</a>
-  <a class="btn btn-secondary btn-block" href="/ranking?group_id={{ group.id }}">Group ranking</a>
-  <a class="btn btn-secondary btn-block" href="/shop/groups/{{ group.id }}">Group shop</a>
+  <div class="social-actions">
+    <a class="btn btn-secondary btn-sm" href="/tasks/groups/{{ group.id }}">Group assignments</a>
+    <a class="btn btn-secondary btn-sm" href="/ranking?group_id={{ group.id }}">Ranking</a>
+  </div>
+
   <a class="card" href="/tasks/groups/{{ group.id }}/results"><strong>Completed today: {{ done }} of {{ students|length }}</strong><span class="muted">Daily results</span></a>
+
+  <details class="card">
+    <summary>Add student</summary>
+    <form method="post" action="/teacher/groups/{{ group.id }}/students"
+          hx-get="/teacher/login-suggest" hx-trigger="input changed delay:200ms from:[data-login-suggest]"
+          hx-sync="this:replace" hx-swap="none" data-once>
+      <div class="field">
+        <label for="first_name">First name</label>
+        <input id="first_name" name="first_name" maxlength="50" autocomplete="off" data-login-suggest required>
+      </div>
+      <div class="field">
+        <label for="last_name">Last name</label>
+        <input id="last_name" name="last_name" maxlength="50" autocomplete="off" data-login-suggest required>
+      </div>
+      <div class="field">
+        <label for="login">Username</label>
+        <input id="login" name="login" maxlength="32" autocomplete="off" required>
+      </div>
+      <button class="btn btn-primary btn-block" type="submit">Create and get password</button>
+    </form>
+  </details>
 
   {% if students %}
   <ul class="list">
@@ -39,21 +79,26 @@
     {% endfor %}
   </ul>
   {% else %}
-  <div class="card"><p class="lead">No students in this group yet. Select Add student to get started.</p></div>
+  <div class="card"><p class="lead">No students in this group yet. Open Add student above to get started.</p></div>
   {% endif %}
 
-  <details class="card"{% if rename_error %} open{% endif %}>
-    <summary>Rename group</summary>
-    <form method="post" action="/teacher/groups/{{ group.id }}/rename" data-once>
-      {% if rename_error %}
-      <div class="alert-error" role="alert"><p>{{ rename_error }}</p></div>
-      {% endif %}
-      <div class="field">
-        <label for="group-name">Group name</label>
-        <input id="group-name" name="name" value="{{ rename_value if rename_value is defined else group.name }}" maxlength="50" autocomplete="off" required>
-      </div>
-      <button class="btn btn-secondary btn-block" type="submit">Save name</button>
-    </form>
+  {% if removed_students %}
+  <details class="card">
+    <summary>Removed students ({{ removed_students|length }})</summary>
+    <ul class="list">
+      {% for student in removed_students %}
+      <li class="item-row removed-student-row">
+        <span class="item-row-main">
+          <strong><a href="/teacher/students/{{ student.id }}">{{ student.full_name }}</a></strong>
+          <small>{{ student.login }}</small>
+        </span>
+        <form method="post" action="/teacher/groups/{{ group.id }}/students/{{ student.id }}/restore" data-once>
+          <button class="btn btn-secondary btn-sm" type="submit" aria-label="Restore {{ student.full_name }} to group">Restore to group</button>
+        </form>
+      </li>
+      {% endfor %}
+    </ul>
   </details>
+  {% endif %}
 </section>
 {% endblock %}

@@ -28,6 +28,10 @@
     <label for="order-{{ key }}">Display order (lower appears first)</label>
     <input id="order-{{ key }}" name="sort_order" type="number" inputmode="numeric" value="{{ v.sort_order }}" required>
   </div>
+  <div class="field">
+    <label for="coin-rate-{{ key }}">Coins per stamp (optional)</label>
+    <input id="coin-rate-{{ key }}" name="coin_rate" type="number" inputmode="numeric" min="1" max="10000" value="{{ v.coin_rate|default('') }}" placeholder="Not exchangeable">
+  </div>
   {% if existing %}
   <div class="field">
     <label class="pick"><input type="checkbox" name="is_active" value="1"{% if v.is_active %} checked{% endif %}> Active (inactive types can’t be awarded, but existing stamps are kept)</label>
@@ -45,9 +49,9 @@
   <p class="muted">Each stamp type has its own balance and can have several designs. Students receive a random design for each stamp they earn. You can deactivate a type when you stop using it.</p>
 
   {% for t in types %}
-  {% set v = values.get(t.id) or {"name": t.name, "icon": t.icon, "color": t.color, "sort_order": t.sort_order, "is_active": t.is_active, "craftable": t.craftable} %}
+  {% set v = values.get(t.id) or {"name": t.name, "icon": t.icon, "color": t.color, "sort_order": t.sort_order, "coin_rate": t.coin_rate if t.coin_rate is not none else "", "is_active": t.is_active, "craftable": t.craftable} %}
   <div class="card" id="type-{{ t.id }}">
-    <h2>{{ chip(t, t.display_name) }}{% if not t.is_active %} <span class="badge">Inactive</span>{% endif %}</h2>
+    <h2>{{ chip(t, t.display_name) }}{% if t.coin_rate %} <span class="badge">{{ t.coin_rate }} {{ 'coin' if t.coin_rate == 1 else 'coins' }}</span>{% endif %}{% if not t.is_active %} <span class="badge">Inactive</span>{% endif %}</h2>
 
     <h3>Designs</h3>
     {% set verrs = errors.get("v" ~ t.id) %}

@@ -12,7 +12,7 @@ from threading import Lock
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile, WebSocket, WebSocketDisconnect
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session as DbSession
@@ -28,6 +28,7 @@ from app.images import CHAT_UPLOAD_BYTES, InvalidImage, read_limited, save_chat_
 from app.models import ChatMessage, ChatRoom, User
 from app.origin import same_site
 from app.params import MAX_ID, Id
+from app.social import friends, groups_for_chat
 from app.templating import avatar_url, templates
 
 router = APIRouter()
@@ -107,7 +108,7 @@ def _broadcast_message(db: DbSession, room: ChatRoom, message: ChatMessage, clie
 
 
 def unread_for_nav(user) -> int:
-    """Число на вкладке «Чат». Вызывается из шаблона меню; сбой не должен ломать страницу."""
+    """Число непрочитанных на вкладке Chats."""
     if user is None or getattr(user, "id", None) is None:
         return 0
     try:
@@ -127,30 +128,66 @@ templates.env.globals["chat_unread"] = unread_for_nav
 
 def _room_items(db: DbSession, user: User) -> list[dict]:
     rooms = chat.rooms_for(db, user)
-    ids = [r.id for r in rooms]
-    unread = chat.unread_counts(db, user, ids)
-    last = chat.last_messages(db, ids)
+    last = chat.last_messages(db, [room.id for room in rooms])
+    unread = chat.unread_counts(db, user, list(last))
     items = []
     for room in rooms:
         message = last.get(room.id)
+        if message is None:
+            continue
         items.append({
             "room": room,
             "title": chat.room_title(db, room, user),
             "person": chat.room_avatar_user(db, room, user),
             "preview": chat.preview(message, user),
-            "time": chat.serialize(message, False)["time"] if message else "",
+            "time": chat.serialize(message, False)["time"],
             "unread": unread.get(room.id, 0),
-            "last_id": message.id if message else 0,
+            "last_id": message.id,
         })
-    # комнаты с новыми сообщениями выше; у ученика порядок постоянный: группа, потом учитель
-    if user.role != "student":
-        items.sort(key=lambda item: -item["last_id"])
+    items.sort(key=lambda item: -item["last_id"])
     return items
+
+
+@router.get("/friends")
+@router.get("/chat/new")
+def friends_page(request: Request, user: User = Depends(require_user), db: DbSession = Depends(get_db)):
+    groups = groups_for_chat(db, user)
+    new_chat = request.url.path == "/chat/new"
+    contacts = friends(db, user, groups)
+    if new_chat and user.role == "student":
+        contacts = [contact for contact in contacts if contact.role != "student"]
+    return templates.TemplateResponse(request, "chat/friends.html", {
+        "user": user, "contacts": contacts, "groups": groups, "new_chat": new_chat,
+    })
+
+
+@router.post("/chat/new/{kind}/{target_id}")
+def open_chat(kind: str, target_id: Id, user: User = Depends(require_user), db: DbSession = Depends(get_db)):
+    groups = groups_for_chat(db, user)
+    if kind == "group" and any(group.id == target_id for group in groups):
+        room = chat.group_room(db, target_id)
+    elif kind == "person":
+        contact = next((person for person in friends(db, user, groups) if person.id == target_id), None)
+        if contact is None or user.role == contact.role == "student":
+            raise HTTPException(404)
+        room = chat.direct_room(db, user.id if user.role == "student" else contact.id)
+    else:
+        raise HTTPException(404)
+    return RedirectResponse(f"/chat/{room.id}", status_code=303)
 
 
 @router.get("/chat")
 def rooms_page(request: Request, user: User = Depends(require_user), db: DbSession = Depends(get_db)):
     return templates.TemplateResponse(request, "chat/rooms.html", {"user": user, "items": _room_items(db, user)})
+
+
+@router.get("/chat/sidebar")
+def sidebar(request: Request, current: Annotated[int, Query(ge=1, le=MAX_ID)],
+            user: User = Depends(require_user), db: DbSession = Depends(get_db)):
+    room = _room_or_404(db, user, current)
+    return templates.TemplateResponse(request, "partials/chat_rooms.html", {
+        "user": user, "room": room, "items": _room_items(db, user),
+    }, headers={"Cache-Control": "private, no-store"})
 
 
 @router.get("/chat/{room_id}")
@@ -372,18 +409,20 @@ async def websocket_chat(websocket: WebSocket):
     if user_id is None:
         await websocket.close(code=1008)
         return
-    await websocket.accept()
     conn = Connection(websocket, user_id)
     hub.add(conn)
-    writer = asyncio.create_task(conn.writer())
+    writer = None
     try:
+        await websocket.accept()
+        writer = asyncio.create_task(conn.writer())
         while True:
             await _handle(conn, token, await websocket.receive_text())
     except (WebSocketDisconnect, _Closed, RuntimeError):  # RuntimeError: писатель уже закрыл соединение
         pass
     finally:
         hub.remove(conn)
-        writer.cancel()
+        if writer is not None:
+            writer.cancel()
     if websocket.application_state == WebSocketState.CONNECTED and websocket.client_state == WebSocketState.CONNECTED:
         try:
             await websocket.close(code=1008)  # сессия больше не действует

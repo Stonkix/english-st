@@ -40,9 +40,9 @@ def test_top_level_tabs_keep_navigation_outside_htmx_target(client, db):
     page = client.get("/school").text
     assert 'data-tab-navigation hx-boost="true" hx-target="#main" hx-select="#main"' in page
     assert 'href="/school" aria-current="page"' in page
-    assert 'hx-select-oob="#chat-nav-count,#orders-nav-count"' in page
+    assert 'hx-select-oob="#chat-nav-count"' in page
     assert page.index('<nav class="tabbar"') < page.index('<main id="main" tabindex="-1">')
-    assert 'id="chat-nav-count"' in page and 'id="orders-nav-count"' in page
+    assert 'id="chat-nav-count"' in page
     assert "data-tab-navigation" not in client.get("/school/teachers").text
 
 

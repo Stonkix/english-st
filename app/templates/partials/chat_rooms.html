@@ -15,6 +15,7 @@
       {% endif %}
       <span class="list-item-main">
         <strong>{% if item.room.kind == "group" %}Group “{{ item.title }}”{% else %}{{ item.title }}{% endif %}</strong>
+        {% if user.role == "student" and item.room.kind == "direct" %}<small>Your teacher</small>{% endif %}
         <small class="chat-preview">{{ item.preview }}</small>
       </span>
       <span class="chat-list-meta">
@@ -24,8 +25,8 @@
     </a></li>
     {% endfor %}
   </ul>
-  {% elif user.role == "student" %}
-  <div class="card"><p class="lead">Chat will be available once your teacher adds you to a group.</p></div>
   {% else %}
-  <div class="card"><p class="lead">Create a group to open a group chat and a private chat with each student.</p></div>
+  <div class="card">
+    <p class="lead">No chats yet. Send your first message to start a conversation.</p>
+  </div>
   {% endif %}

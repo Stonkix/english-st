@@ -6,7 +6,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.db import Base
 from app.timeutil import utcnow
 
-REASONS = ("manual", "penalty", "daily", "order", "refund", "conversion", "pet", "pet_food")
+REASONS = ("manual", "penalty", "daily", "order", "refund", "conversion", "pet", "pet_food", "coins")
 BUILT_IN_NAMES = {"Обычный": "Common", "Редкий": "Rare", "Легендарный": "Legendary"}
 
 
@@ -24,6 +24,7 @@ class StampType(Base):
     # можно ли получить обменом (легендарный — нельзя: его только выдают)
     craftable: Mapped[bool] = mapped_column(default=True, server_default="1")
     ranking_points: Mapped[int] = mapped_column(default=0, server_default=text("0"))
+    coin_rate: Mapped[int | None]  # fixed exchange rate, independent of ranking points
 
     variants: Mapped[list["StampVariant"]] = relationship(
         order_by="(StampVariant.sort_order, StampVariant.id)", cascade="all, delete-orphan", passive_deletes=True,
@@ -66,11 +67,11 @@ class StampTransaction(Base):
     student_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     stamp_type_id: Mapped[int] = mapped_column(ForeignKey("stamp_types.id", ondelete="RESTRICT"))
     amount: Mapped[int]
-    reason: Mapped[str]  # manual | penalty (учитель забрал) | daily | order | refund | conversion | pet | pet_food
+    reason: Mapped[str]  # one of REASONS
     comment: Mapped[str | None]
     actor_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     attempt_id: Mapped[int | None] = mapped_column(ForeignKey("attempts.id", ondelete="SET NULL"))
-    order_id: Mapped[int | None]  # заявка магазина (этап 5)
+    # Retired shop orders stored order_id here before migration 0020 dropped shop_items/orders.
     reward_id: Mapped[int | None] = mapped_column(ForeignKey("daily_rewards.id", ondelete="SET NULL"))
     reward_date: Mapped[date | None]  # день по Москве, за который начислена награда
     variant_id: Mapped[int | None] = mapped_column(ForeignKey("stamp_variants.id", ondelete="SET NULL"))  # выпавшая рисовка

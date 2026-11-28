@@ -13,7 +13,7 @@ from app.auth.sessions import COOKIE_NAME, get_session_user
 from app.config import BASE_DIR, settings
 from app.db import SessionLocal, engine
 from app.logins import is_valid_login, normalize_login
-from app.models import ChatMessage, Group, Order, StampTransaction, User
+from app.models import ChatMessage, Group, StampTransaction, User
 
 
 class SchoolAuth(AuthenticationBackend):
@@ -56,7 +56,10 @@ class UserAdmin(ModelView, model=User):
     column_details_exclude_list = [User.password_hash, User.avatar_history]
     column_searchable_list = [User.login, User.first_name, User.last_name]
     column_sortable_list = [User.id, User.login, User.role, User.last_name]
-    form_excluded_columns = [User.password_hash, User.avatar_history, User.created_at, User.avatar]
+    form_excluded_columns = [
+        User.password_hash, User.avatar_history, User.created_at, User.avatar,
+        User.removed_from_group_id, User.coin_balance, User.bio,
+    ]
     column_labels = {
         User.login: "Username",
         User.role: "Role",
@@ -129,14 +132,6 @@ class StampTransactionAdmin(_ReadOnly, model=StampTransaction):
     column_default_sort = [(StampTransaction.id, True)]
 
 
-class OrderAdmin(_ReadOnly, model=Order):
-    name = "Shop request"
-    name_plural = "Shop requests"
-    icon = "fa-solid fa-gift"
-    column_list = [Order.id, Order.created_at, Order.student, Order.item_id, Order.price_amount, Order.status]
-    column_default_sort = [(Order.id, True)]
-
-
 class ChatMessageAdmin(_ReadOnly, model=ChatMessage):
     name = "Message"
     name_plural = "Chat messages"
@@ -158,6 +153,6 @@ def setup_admin(app) -> Admin:
         templates_dir=str(BASE_DIR / "app" / "templates"),  # переопределения в templates/sqladmin/
         authentication_backend=auth,
     )
-    for view in (UserAdmin, GroupAdmin, StampTransactionAdmin, OrderAdmin, ChatMessageAdmin):
+    for view in (UserAdmin, GroupAdmin, StampTransactionAdmin, ChatMessageAdmin):
         admin.add_view(view)
     return admin

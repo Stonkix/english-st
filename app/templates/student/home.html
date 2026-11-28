@@ -1,25 +1,65 @@
 {% extends "base.html" %}
 {% from "student/macros.html" import days %}
 {% from "partials/stamps.html" import chip %}
+{% from "partials/coins.html" import coin_price %}
 {% block title %}Home — English ST{% endblock %}
 
 {% block content %}
 <section class="page">
   <h1>Hi, {{ user.first_name }}!</h1>
 
-  <div class="streak-card{% if status.streak %} is-on{% endif %}">
-    <span class="streak-flame" aria-hidden="true"></span>
-    <div>
-      <strong>{{ days(status.streak) }} in a row</strong>
-      <small>{% if status.streak %}Keep it up! Practice every day.{% else %}Complete today’s assignment to start a streak.{% endif %}</small>
+  <div class="home-top-grid">
+    <div class="card streak-card{% if status.streak %} is-on{% endif %}">
+      <span class="streak-flame" aria-hidden="true"></span>
+      <div>
+        <strong>{{ days(status.streak) }} in a row</strong>
+        <small>{% if status.streak %}Keep it up! Practice every day.{% else %}Complete today’s assignment to start a streak.{% endif %}</small>
+      </div>
+    </div>
+
+    <div class="card today-card">
+      <h2>Today’s assignment</h2>
+      {% if rewards %}
+      <div class="reward-tiers" aria-label="Assignment rewards">
+        {% for r in rewards %}<span class="reward-tier">{% if r.min_score_percent %}{{ r.min_score_percent }}% or higher{% else %}For completing the assignment{% endif %} {{ chip(r.stamp_type, "+" ~ r.amount) }}</span>{% endfor %}
+      </div>
+      {% endif %}
+      {% if status.state == "none" %}
+        <p class="lead">No assignment today. Enjoy your break!</p>
+      {% elif status.state == "ready" %}
+        <p class="lead">Your new assignment is ready.</p>
+        <form method="post" action="/daily/start" data-once>
+          <button class="btn btn-primary btn-block btn-big" type="submit">Start</button>
+        </form>
+      {% elif status.state == "in_progress" %}
+        <p class="lead">Pick up where you left off.</p>
+        <form method="post" action="/daily/start" data-once>
+          <button class="btn btn-primary btn-block btn-big" type="submit">Continue</button>
+        </form>
+      {% else %}
+        {% if status.best %}<p class="lead">Best score: {{ status.best[0] }} out of {{ status.best[1] }}</p>{% endif %}
+        {% if left > 0 %}
+          <p class="muted">Attempts left: {{ left }}</p>
+          <form method="post" action="/daily/start" data-once>
+            <button class="btn btn-secondary btn-block btn-big" type="submit">Try again</button>
+          </form>
+        {% else %}
+          <p class="muted">You’re out of attempts for today. Come back tomorrow!</p>
+        {% endif %}
+      {% endif %}
     </div>
   </div>
 
-  {% if balances %}
-  <a class="card stamp-balances" href="/stamps" aria-label="My stamps">
-    {% for b in balances %}{{ chip(b.stamp_type, b.amount, big=true) }}{% endfor %}
-  </a>
-  {% endif %}
+  {% if notice %}<p class="alert-error" role="alert">{{ notice }}</p>{% endif %}
+
+  <div class="card stamp-balances">
+    {% if balances %}
+    <a class="stamp-balance-link" href="/stamps" aria-label="My stamps and exchange">
+      {% for b in balances %}{{ chip(b.stamp_type, b.amount, big=true) }}{% endfor %}
+    </a>
+    {% endif %}
+    <a class="stamp-balance-link" href="/stamps#coins" aria-label="My coins and exchange">{{ coin_price(user.coin_balance) }}</a>
+  </div>
 
   {% for pet in pets_gone %}
   <a class="card pet-gone" href="/pets">
@@ -37,45 +77,19 @@
   </a>
   {% endif %}
 
-  {% for tx in penalties %}
-  <div class="card penalty-card" role="status">
-    <span class="penalty-amount">{{ chip(tx.stamp_type, tx.amount) }}</span>
-    <div><strong>Your teacher removed stamps</strong><small>{{ tx.comment }} · {{ tx.created_at|msk }}</small></div>
-  </div>
-  {% endfor %}
-
-  {% if notice %}<p class="alert-error" role="alert">{{ notice }}</p>{% endif %}
-
-  <div class="card today-card">
-    <h2>Today’s assignment</h2>
-    {% if rewards %}
-    <div class="reward-tiers" aria-label="Assignment rewards">
-      {% for r in rewards %}<span class="reward-tier">{% if r.min_score_percent %}{{ r.min_score_percent }}% or higher{% else %}For completing the assignment{% endif %} {{ chip(r.stamp_type, "+" ~ r.amount) }}</span>{% endfor %}
+  {% if stamp_notices %}
+  <section class="stamp-notices-feed" aria-labelledby="stamp-updates-heading">
+    <h2 id="stamp-updates-heading">Stamp updates</h2>
+    {% for tx in stamp_notices %}
+    <div class="card {{ 'penalty-card' if tx.reason == 'penalty' else 'award-card' }}" role="status">
+      <span class="penalty-amount">{{ chip(tx.stamp_type, tx.amount) }}</span>
+      <div>
+        <strong>{{ "Your teacher removed stamps" if tx.reason == "penalty" else "Your teacher awarded stamps" }}</strong>
+        <small>{% if tx.comment %}{{ tx.comment }} · {% endif %}{{ tx.created_at|msk }}</small>
+      </div>
     </div>
-    {% endif %}
-    {% if status.state == "none" %}
-      <p class="lead">No assignment today. Enjoy your break!</p>
-    {% elif status.state == "ready" %}
-      <p class="lead">Your new assignment is ready.</p>
-      <form method="post" action="/daily/start" data-once>
-        <button class="btn btn-primary btn-block btn-big" type="submit">Start</button>
-      </form>
-    {% elif status.state == "in_progress" %}
-      <p class="lead">Pick up where you left off.</p>
-      <form method="post" action="/daily/start" data-once>
-        <button class="btn btn-primary btn-block btn-big" type="submit">Continue</button>
-      </form>
-    {% else %}
-      {% if status.best %}<p class="lead">Best score: {{ status.best[0] }} out of {{ status.best[1] }}</p>{% endif %}
-      {% if left > 0 %}
-        <p class="muted">Attempts left: {{ left }}</p>
-        <form method="post" action="/daily/start" data-once>
-          <button class="btn btn-secondary btn-block btn-big" type="submit">Try again</button>
-        </form>
-      {% else %}
-        <p class="muted">You’re out of attempts for today. Come back tomorrow!</p>
-      {% endif %}
-    {% endif %}
-  </div>
+    {% endfor %}
+  </section>
+  {% endif %}
 </section>
 {% endblock %}

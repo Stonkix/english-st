@@ -88,6 +88,16 @@ if (tabNavigation) {
       status.textContent = "Couldn’t open this tab. Try again.";
     });
   }
+  document.addEventListener("htmx:beforeSwap", (event) => {
+    if (event.detail.target?.id !== "main" || !event.detail.boosted) return;
+    const currentVersion = document.querySelector('meta[name="app-static-v"]')?.content;
+    const doc = new DOMParser().parseFromString(event.detail.serverResponse, "text/html");
+    const nextVersion = doc.querySelector('meta[name="app-static-v"]')?.content;
+    if (currentVersion && nextVersion && currentVersion !== nextVersion) {
+      event.detail.shouldSwap = false;
+      window.location.assign(event.detail.xhr.responseURL || window.location.href);
+    }
+  });
   document.addEventListener("htmx:afterSettle", (event) => {
     const main = event.target;
     if (main.id !== "main" || !event.detail.boosted) return;
@@ -99,6 +109,8 @@ if (tabNavigation) {
     }
     initPasswordToggles(main);
     initPasswordRules(main);
+    initPetCarousels(main);
+    initInlineEdit(main);
     main.focus({ preventScroll: true });
   });
 }
@@ -201,6 +213,117 @@ function initLoginSuggest() {
   });
 }
 
+// ---------- Карусель питомцев в магазине ----------
+function initPetCarousels(root) {
+  root.querySelectorAll("[data-pet-carousel]").forEach((carousel) => {
+    if (carousel.dataset.carouselReady) return;
+    carousel.dataset.carouselReady = "1";
+    const track = carousel.querySelector("[data-carousel-track]");
+    const slides = [...carousel.querySelectorAll("[data-carousel-slide]")];
+    if (!track || !slides.length) return;
+    const prev = carousel.querySelector("[data-carousel-prev]");
+    const next = carousel.querySelector("[data-carousel-next]");
+    const dots = [...carousel.querySelectorAll("[data-carousel-dot]")];
+    const counter = carousel.querySelector("[data-carousel-counter]");
+    let index = 0;
+
+    const show = (nextIndex) => {
+      index = (nextIndex + slides.length) % slides.length;
+      slides.forEach((slide, i) => {
+        const active = i === index;
+        slide.hidden = !active;
+        slide.inert = !active;
+      });
+      dots.forEach((dot, i) => {
+        const active = i === index;
+        dot.classList.toggle("is-active", active);
+        dot.setAttribute("aria-pressed", String(active));
+      });
+      if (counter) counter.textContent = `${index + 1} / ${slides.length}`;
+    };
+
+    prev?.addEventListener("click", () => show(index - 1));
+    next?.addEventListener("click", () => show(index + 1));
+    dots.forEach((dot) => {
+      dot.addEventListener("click", () => show(Number(dot.dataset.carouselDot)));
+    });
+    show(0);
+  });
+}
+
+// ---------- Инлайн-редактирование имени (карандашик) ----------
+function initInlineEdit(root) {
+  root.querySelectorAll("[data-inline-edit]").forEach((box) => {
+    if (box.dataset.inlineEditReady) return;
+    box.dataset.inlineEditReady = "1";
+    const display = box.querySelector("[data-edit-display]");
+    const form = box.querySelector("[data-edit-form]");
+    const openBtn = box.querySelector("[data-edit-open]");
+    const cancelBtn = box.querySelector("[data-edit-cancel]");
+    if (!display || !form || !openBtn) return;
+
+    const open = () => {
+      display.hidden = true;
+      form.hidden = false;
+      form.querySelector("input:not([type=hidden])")?.focus();
+    };
+    const close = () => {
+      form.hidden = true;
+      display.hidden = false;
+      openBtn.focus({ preventScroll: true });
+    };
+
+    openBtn.addEventListener("click", open);
+    cancelBtn?.addEventListener("click", close);
+    form.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        close();
+      }
+    });
+  });
+}
+
+// ---------- Подсказка при покупке питомца с пустым именем ----------
+document.addEventListener("submit", (event) => {
+  const form = event.target;
+  if (!(form instanceof HTMLFormElement) || !form.matches("[data-pet-buy-form]")) return;
+  const input = form.querySelector('input[name="name"]');
+  const err = form.querySelector("[data-pet-buy-error]");
+  if (!input || input.disabled) return;
+  if (input.value.trim() === "") {
+    event.preventDefault();
+    if (err) {
+      err.textContent = "Choose a name for your pet";
+      err.hidden = false;
+    }
+    input.setAttribute("aria-invalid", "true");
+    input.focus();
+  }
+}, true);
+
+document.addEventListener("input", (event) => {
+  const input = event.target;
+  if (!(input instanceof HTMLInputElement)) return;
+  const form = input.closest("[data-pet-buy-form]");
+  if (!form || input.name !== "name") return;
+  const err = form.querySelector("[data-pet-buy-error]");
+  if (input.value.trim() !== "") {
+    if (err) {
+      err.hidden = true;
+      err.textContent = "";
+    }
+    input.removeAttribute("aria-invalid");
+  }
+});
+
+// На узком экране dev-переключатель по умолчанию свернут, чтобы не закрывать контент.
+if (window.matchMedia("(max-width: 759px)").matches) {
+  document.querySelectorAll("details.local-preview").forEach((d) => {
+    d.open = false;
+  });
+}
+
 // ---------- PWA: service worker кэширует только статику (см. static/js/sw.js) ----------
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
@@ -211,3 +334,5 @@ if ("serviceWorker" in navigator) {
 initPasswordToggles(document);
 initPasswordRules(document);
 initLoginSuggest();
+initPetCarousels(document);
+initInlineEdit(document);

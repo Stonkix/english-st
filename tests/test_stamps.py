@@ -220,10 +220,13 @@ def test_variants_drop_randomly_and_collect(db):
 
 
 def test_take_can_go_negative_and_debt_is_paid_first(db):
-    from app.models import ShopItem
-    from app import shop
+    from app import coins, pets
+    from app.models import PetConfig, PetSpecies
     from tests.factories import make_group
     star, _ = _types(db)
+    star.coin_rate = 1
+    cat = PetSpecies(code="cat", name="Кошечка", price=1, sort_order=1)
+    db.add_all([cat, PetConfig(id=1)])
     t = make_user(db, role="teacher", login="teach")
     g = make_group(db, t)
     kid = make_user(db, login="kid", group=g)
@@ -231,14 +234,14 @@ def test_take_can_go_negative_and_debt_is_paid_first(db):
     stamps.take(db, t, kid, star.id, 5, stamps.PENALTY_REASON_SWEARING)
     assert stamps.balance_of(db, kid.id, star.id) == -3
     assert [(b.stamp_type.name, b.amount) for b in stamps.balances(db, kid.id)][0] == ("Звезда", -3)
-    item = ShopItem(group_id=g.id, title="Наклейка", price_type_id=star.id, price_amount=1)
-    db.add(item)
-    db.commit()
-    with pytest.raises(shop.ShopError, match="need 1 stamps and have -3"):
-        shop.place_order(db, kid, item.id)
+    with pytest.raises(pets.PetError, match="need 1 coins and have 0"):
+        pets.buy_pet(db, kid, cat.id, "Mochi")
+    with pytest.raises(stamps.StampError, match="and have -3"):
+        coins.exchange(db, kid, star, 1)
     stamps.give(db, t, kid, star.id, 4)
     assert stamps.balance_of(db, kid.id, star.id) == 1  # долг погашен
-    shop.place_order(db, kid, item.id)
+    coins.exchange(db, kid, star, 1)
+    assert pets.buy_pet(db, kid, cat.id, "Mochi").name == "Mochi"
 
 
 def test_exchange_blocked_while_in_debt(db):

@@ -9,15 +9,9 @@
   <form class="card" method="post" action="/school/pets" data-once>
     {% if saved %}<div class="alert-success" role="status"><p>Changes saved</p></div>{% endif %}
     {% if error %}<div class="alert-error" role="alert"><p>{{ error }}</p></div>{% endif %}
-    <div class="field">
-      <label for="pet-currency">Currency</label>
-      <select id="pet-currency" name="price_type_id">
-        {% for t in stamp_types %}<option value="{{ t.id }}"{% if t.id == cfg.price_type_id %} selected{% endif %}>{{ t.display_name }}</option>{% endfor %}
-      </select>
-    </div>
-    <div class="field">
-      <label for="pack-price">Price per food pack</label>
-      <input id="pack-price" name="food_pack_price" type="number" inputmode="numeric" min="1" max="1000" value="{{ cfg.food_pack_price }}" required>
+        <div class="field">
+      <label for="pack-price">Coins per food pack</label>
+      <input id="pack-price" name="food_pack_price" type="number" inputmode="numeric" min="1" max="25000" value="{{ cfg.food_pack_price }}" required>
     </div>
     <div class="field">
       <label for="pack-size">Portions per pack</label>
@@ -36,8 +30,8 @@
     <div class="field pet-species-row">
       <img src="{{ sp|pet_image }}" alt="" width="40" height="40">
       <label class="pick"><input type="checkbox" name="active_{{ sp.id }}" value="1"{% if sp.is_active %} checked{% endif %}> {{ sp.display_name }}</label>
-      <label class="visually-hidden" for="price-{{ sp.id }}">Price: {{ sp.display_name }}</label>
-      <input id="price-{{ sp.id }}" name="price_{{ sp.id }}" type="number" inputmode="numeric" min="1" max="10000" value="{{ sp.price }}" required>
+      <label class="visually-hidden" for="price-{{ sp.id }}">Price in coins: {{ sp.display_name }}</label>
+      <input id="price-{{ sp.id }}" name="price_{{ sp.id }}" type="number" inputmode="numeric" min="1" max="250000" value="{{ sp.price }}" required>
     </div>
     {% endfor %}
     <button class="btn btn-primary btn-block" type="submit">Save</button>

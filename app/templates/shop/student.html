@@ -1,106 +1,96 @@
 {% extends "base.html" %}
 {% from "partials/stamps.html" import chip %}
-{% block title %}Shop — English ST{% endblock %}
+{% from "partials/coins.html" import coin_price %}
+{% block title %}Shop - English ST{% endblock %}
 
 {% block content %}
 <section class="page shop-page">
   <h1>Shop</h1>
-  {% if balances %}<div class="stamp-balances">{% for b in balances %}{{ chip(b.stamp_type, b.amount, big=true) }}{% endfor %}</div>{% endif %}
   {% if ok %}<div class="alert-success" role="status"><p>{{ ok }}</p></div>{% endif %}
   {% if error %}<div class="alert-error" role="alert"><p>{{ error }}</p></div>{% endif %}
 
-  {% set currency = pet_cfg.price_type %}
-  {% if currency and currency.is_active and species %}
+  {% if free_shop %}
+  <p class="muted">The shop is free for teachers.</p>
+  {% else %}
+  <div class="card stamp-balances">
+    <a class="stamp-balance-link" href="/stamps" aria-label="Exchange stamps and coins">
+      {% for b in balances %}{{ chip(b.stamp_type, b.amount, big=true) }}{% endfor %}
+      {{ coin_price(user.coin_balance) }}
+    </a>
+    <a class="btn btn-secondary btn-sm" href="/stamps">Exchange</a>
+  </div>
+  {% endif %}
+
+  {% if species %}
   <h2>Pets</h2>
   <p class="muted">Feed your pet twice a day and clean up once a day. If you miss {{ pet_cfg.runaway_days }} days of care in a row, your pet will run away.</p>
-  <div class="shop-grid">
-    {% for sp in species %}
-    {% set owned = sp.id in owned_species %}
-    {% set enough = have.get(currency.id, 0) >= sp.price %}
-    <article class="card shop-item pet-offer">
-      <img class="pet-offer-img" src="{{ sp|pet_image }}" alt="" width="96" height="96">
-      <h3>{{ sp.display_name }}</h3>
-      {% if owned %}
-      <a class="btn btn-secondary btn-block" href="/pets">Already adopted</a>
-      {% else %}
-      <form class="pet-buy" method="post" action="/shop/pets/{{ sp.id }}/buy" data-once>
-        <label class="visually-hidden" for="pet-name-{{ sp.id }}">Pet name</label>
-        <input id="pet-name-{{ sp.id }}" name="name" maxlength="20" autocomplete="off" required placeholder="Pet name"{% if not enough %} disabled{% endif %}>
-        <div class="shop-buy">
-          {{ chip(currency, sp.price) }}
-          <button class="btn btn-primary" type="submit"{% if not enough %} disabled{% endif %}>Buy</button>
-        </div>
-      </form>
-      {% if not enough %}<small class="muted">You still need {{ sp.price - have.get(currency.id, 0) }}</small>{% endif %}
+  <div class="pet-carousel" data-pet-carousel>
+    <div class="pet-carousel-stage">
+      {% if species|length > 1 %}
+      <button class="btn btn-secondary mini-btn pet-carousel-arrow" type="button" data-carousel-prev aria-label="Previous pet">&lsaquo;</button>
       {% endif %}
-    </article>
-    {% endfor %}
+      <div class="pet-carousel-viewport">
+        <div class="pet-carousel-track" data-carousel-track>
+          {% for sp in species %}
+          {% set enough = free_shop or user.coin_balance >= sp.price %}
+          <article class="card shop-item pet-offer pet-carousel-slide" data-carousel-slide{% if not loop.first %} hidden{% endif %}>
+            <img class="pet-offer-img" src="{{ sp|pet_image }}" alt="" width="96" height="96">
+            <h3>{{ sp.display_name }}</h3>
+            {% if sp.id in owned_species %}
+            <a class="btn btn-secondary btn-block" href="/pets">Already adopted</a>
+            {% else %}
+            <form class="pet-buy" method="post" action="/shop/pets/{{ sp.id }}/buy" data-pet-buy-form novalidate data-once>
+              <label class="visually-hidden" for="pet-name-{{ sp.id }}">Pet name</label>
+              <input id="pet-name-{{ sp.id }}" name="name" maxlength="20" autocomplete="off" required placeholder="Pet name"{% if not enough %} disabled{% endif %}>
+              <small class="pet-buy-error" data-pet-buy-error role="alert" hidden></small>
+              <div class="shop-buy">
+                {% if free_shop %}<span class="badge badge-green">Free</span>{% else %}{{ coin_price(sp.price) }}{% endif %}
+                <button class="btn btn-primary" type="submit"{% if not enough %} disabled{% endif %}>Adopt</button>
+              </div>
+            </form>
+            {% if not enough %}<small class="muted">You still need {{ sp.price - user.coin_balance }} coins.</small>{% endif %}
+            {% endif %}
+          </article>
+          {% endfor %}
+        </div>
+      </div>
+      {% if species|length > 1 %}
+      <button class="btn btn-secondary mini-btn pet-carousel-arrow" type="button" data-carousel-next aria-label="Next pet">&rsaquo;</button>
+      {% endif %}
+    </div>
+    {% if species|length > 1 %}
+    <div class="pet-carousel-footer">
+      <div class="pet-carousel-dots" role="group" aria-label="Choose a pet">
+        {% for sp in species %}
+        <button class="pet-carousel-dot{% if loop.first %} is-active{% endif %}" type="button" data-carousel-dot="{{ loop.index0 }}" aria-label="{{ sp.display_name }}" aria-pressed="{{ 'true' if loop.first else 'false' }}"></button>
+        {% endfor %}
+      </div>
+      <span class="pet-carousel-counter muted" data-carousel-counter aria-live="polite">1 / {{ species|length }}</span>
+    </div>
+    {% endif %}
   </div>
+  {% endif %}
 
   <div class="card food-card" id="food">
     <div class="food-head">
       <img src="/static/pets/food.svg" alt="" width="56" height="56">
-      <div><strong>Pet food</strong><small class="muted">{{ pet_cfg.food_pack_size }} portions per pack, for {{ pet_cfg.food_pack_price }} ({{ currency.display_name }}). You have {{ food }} out of {{ pet_cfg.food_max }} portions.</small></div>
+      <div><strong>Pet food</strong><small class="muted">{{ pet_cfg.food_pack_size }} portions per pack. You have {{ food }} out of {{ pet_cfg.food_max }} portions.</small></div>
     </div>
+    <div>{% if free_shop %}<span class="badge badge-green">Free</span>{% else %}{{ coin_price(pet_cfg.food_pack_price) }} per pack{% endif %}</div>
     {% set room = (pet_cfg.food_max - food) // pet_cfg.food_pack_size %}
-    {% set can_pay = have.get(currency.id, 0) // pet_cfg.food_pack_price if pet_cfg.food_pack_price else 0 %}
+    {% set can_pay = packs_max if free_shop else (user.coin_balance // pet_cfg.food_pack_price if pet_cfg.food_pack_price else 0) %}
     {% set packs = [room, can_pay, packs_max]|min %}
     {% if packs > 0 %}
     <form class="exchange-go" method="post" action="/shop/food" data-once>
       <label class="visually-hidden" for="food-packs">Number of packs</label>
-      <input id="food-packs" name="packs" type="number" inputmode="numeric" min="1" max="{{ packs }}" value="1">
-      <button class="btn btn-primary" type="submit">Buy food</button>
+      <input id="food-packs" name="packs" type="number" inputmode="numeric" min="1" max="{{ packs }}" value="1" required>
+      <button class="btn btn-primary" type="submit">{{ 'Get food' if free_shop else 'Buy food' }}</button>
     </form>
     {% elif room <= 0 %}
     <small class="muted">Your food stock is full.</small>
     {% else %}
-    <small class="muted">You need more stamps to buy a pack.</small>
+    <small class="muted">You need more coins to buy a pack.</small>
     {% endif %}
   </div>
-
-  <h2>Prizes</h2>
-  {% endif %}
-
-  {% if items %}
-  <div class="shop-grid">
-    {% for item in items %}
-    {% set enough = have.get(item.price_type_id, 0) >= item.price_amount and item.price_type.is_active %}
-    <article class="card shop-item">
-      {% if item.image %}<img class="shop-img" src="/media/{{ item.image }}" alt="" loading="lazy">{% else %}<div class="shop-img shop-img-empty" aria-hidden="true"><img src="/static/stamps/sparkles.svg" alt="" width="56" height="56"></div>{% endif %}
-      <h2>{{ item.title }}</h2>
-      {% if item.description %}<p class="muted">{{ item.description }}</p>{% endif %}
-      <div class="shop-buy">
-        {{ chip(item.price_type, item.price_amount) }}
-        <form method="post" action="/shop/items/{{ item.id }}/order" data-once data-confirm="Redeem {{ item.price_amount }} ({{ item.price_type.display_name }}) for “{{ item.title }}”?">
-          <button class="btn btn-primary" type="submit"{% if not enough %} disabled{% endif %}>Exchange</button>
-        </form>
-      </div>
-      {% if not enough %}<small class="muted">You still need {{ item.price_amount - have.get(item.price_type_id, 0) }}</small>{% endif %}
-    </article>
-    {% endfor %}
-  </div>
-  {% else %}
-  <div class="card"><p class="lead">{% if user.group_id %}The shop is empty for now.{% else %}The shop will open once your teacher adds you to a group.{% endif %}</p></div>
-  {% endif %}
-
-  {% if orders %}
-  <h2>My requests</h2>
-  <ul class="list">
-    {% for o in orders %}
-    <li class="item-row">
-      <span class="item-row-main">
-        <strong>{{ o.item.title }}</strong>
-        <small>{{ o.created_at|msk }} · {{ o.price_amount }} {{ o.price_type.display_name }}{% if o.teacher_comment %} · “{{ o.teacher_comment }}”{% endif %}</small>
-      </span>
-      <span class="badge {{ {'pending': 'badge-blue', 'issued': 'badge-green', 'rejected': 'badge-red'}.get(o.status, '') }}">{{ status_text[o.status] }}</span>
-      {% if o.status == "pending" %}
-      <form method="post" action="/shop/orders/{{ o.id }}/cancel" data-once data-confirm="Cancel this request? You’ll get your stamps back.">
-        <button class="btn btn-secondary mini-btn" type="submit" aria-label="Cancel request">×</button>
-      </form>
-      {% endif %}
-    </li>
-    {% endfor %}
-  </ul>
-  {% endif %}
 </section>
 {% endblock %}

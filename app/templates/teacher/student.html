@@ -3,7 +3,7 @@
 {% block title %}{{ student.first_name }} {{ student.last_name }} — English ST{% endblock %}
 
 {% block content %}
-<section class="page teacher-page">
+<section class="page teacher-page teacher-student-page">
   {% if student.group %}<a class="back-link" href="/teacher/groups/{{ student.group_id }}">← {{ student.group.name }}</a>
   {% else %}<a class="back-link" href="/teacher">← All groups</a>{% endif %}
 
@@ -14,13 +14,117 @@
     </span>
     <h1>{{ student.first_name }} {{ student.last_name }}</h1>
     <p class="muted">Username: <strong>{{ student.login }}</strong></p>
-    {% if locked or not student.is_active %}
+    {% if student.bio %}<p class="profile-bio">{{ student.bio }}</p>{% endif %}
+    {% if locked or not student.is_active or not student.group %}
     <p class="list-item-badges">
+      {% if not student.group %}<span class="badge">Removed from group</span>{% endif %}
       {% if locked %}<span class="badge badge-red">Locked</span>{% endif %}
       {% if not student.is_active %}<span class="badge">Inactive</span>{% endif %}
     </p>
     {% endif %}
   </div>
+
+  <details id="edit-profile" class="card student-edit-card"{% if saved or errors or avatar_error or profile_open %} open{% endif %}>
+    <summary>Edit student profile</summary>
+    <div class="student-edit-grid">
+      <div class="student-edit-col">
+        <h2>Student details</h2>
+        {% if saved %}
+        <div class="alert-success" role="status"><p>Changes saved</p></div>
+        {% endif %}
+        {% if errors %}
+        <div class="alert-error" role="alert">
+          {% for e in errors %}<p>{{ e }}</p>{% endfor %}
+        </div>
+        {% endif %}
+        {% set selected_group = group_id_value if group_id_value is defined else student.group_id %}
+        <form method="post" action="/teacher/students/{{ student.id }}/edit" data-once>
+          <div class="field">
+            <label for="first-name">First name</label>
+            <input id="first-name" name="first_name" value="{{ first_name_value if first_name_value is defined else student.first_name }}" maxlength="50" autocomplete="off" required>
+          </div>
+          <div class="field">
+            <label for="last-name">Last name</label>
+            <input id="last-name" name="last_name" value="{{ last_name_value if last_name_value is defined else student.last_name }}" maxlength="50" autocomplete="off" required>
+          </div>
+          <div class="field">
+            <label for="group-id">Group</label>
+            <select id="group-id" name="group_id" required>
+              {% if not selected_group %}<option value="" disabled selected>Choose a group</option>{% endif %}
+              {% for g in groups %}
+              <option value="{{ g.id }}"{% if g.id == selected_group %} selected{% endif %}>{{ g.name }}{% if user.role == "admin" %} ({{ g.teacher.full_name }}){% endif %}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="field">
+            <label for="student-bio">About me</label>
+            <textarea id="student-bio" name="bio" maxlength="300" rows="3" placeholder="No bio yet">{{ bio_value if bio_value is defined else student.bio }}</textarea>
+          </div>
+          <button class="btn btn-primary btn-block" type="submit">Save</button>
+        </form>
+
+        {% if student.group %}
+        <form method="post" action="/teacher/groups/{{ student.group_id }}/students/{{ student.id }}/remove"
+              data-confirm="Remove {{ student.full_name }} from {{ student.group.name }}? Their account and progress will be kept." data-once>
+          <button class="btn btn-danger btn-block" type="submit">Remove from group</button>
+        </form>
+        {% endif %}
+      </div>
+
+      <div class="student-edit-col">
+        <h2>Photo</h2>
+        {% if avatar_error %}
+        <div class="alert-error" role="alert"><p>{{ avatar_error }}</p></div>
+        {% endif %}
+        {% if student.avatar %}
+        <form method="post" action="/teacher/students/{{ student.id }}/avatar/delete"
+              data-confirm="Permanently delete the current photo? It won’t appear in photo history." data-once>
+          <button class="btn btn-danger btn-block" type="submit">Delete current photo</button>
+        </form>
+        {% endif %}
+        <form method="post" action="/teacher/students/{{ student.id }}/avatar" enctype="multipart/form-data" data-once>
+          <div class="field">
+            <label for="photo">Choose a new photo for this student</label>
+            <input id="photo" name="photo" type="file" accept="image/*,.heic,.heif" required>
+          </div>
+          <button class="btn btn-primary btn-block" type="submit">Upload photo</button>
+        </form>
+
+        <h3>Photo restrictions</h3>
+        {% if photo_locked %}<p class="muted">{{ photo_lock }}</p>{% else %}<p class="muted">This student can change their photo.</p>{% endif %}
+        <form method="post" action="/teacher/students/{{ student.id }}/avatar/lock" data-once>
+          <div class="field">
+            <label for="lock-period">Restriction duration</label>
+            <select id="lock-period" name="period">
+              <option value=""{% if photo_locked %} selected{% endif %}>Keep current restriction</option>
+              <option value="off"{% if not photo_locked %} selected{% endif %}>Allow photo changes</option>
+              <option value="1">For 1 day</option>
+              <option value="7">For 7 days</option>
+              <option value="30">For 30 days</option>
+              <option value="forever">Indefinitely</option>
+            </select>
+          </div>
+          <button class="btn btn-secondary btn-block" type="submit">Apply</button>
+        </form>
+
+        <h3>Previous photos</h3>
+        {% if photo_history %}
+        {% for item in photo_history %}
+        <div class="photo-history-item">
+          <span class="avatar avatar-lg"><img src="/media/{{ item.path }}" alt="" width="112" height="112" loading="lazy"></span>
+          <p class="muted">Replaced on {{ item.created_at|msk }}</p>
+          <form method="post" action="/teacher/students/{{ student.id }}/avatar/history/{{ item.id }}/delete"
+                data-confirm="Permanently delete this photo?" data-once>
+            <button class="btn btn-danger btn-block" type="submit">Delete</button>
+          </form>
+        </div>
+        {% endfor %}
+        {% else %}
+        <p class="muted">No previous photos yet.</p>
+        {% endif %}
+      </div>
+    </div>
+  </details>
 
   <a class="btn btn-secondary btn-block" href="/tasks/students/{{ student.id }}/results">Assignment results</a>
 
@@ -82,95 +186,13 @@
         <input id="take-reason" name="reason" value="{{ tv.reason }}" maxlength="200" autocomplete="off" list="take-hints" required placeholder="For example: for classroom conduct">
         <datalist id="take-hints">{% for h in penalty_hints %}<option value="{{ h }}">{% endfor %}</datalist>
       </div>
-      <p class="muted">Removing more stamps than the student holds creates a negative balance. New stamps pay it down first. The student needs a positive balance to redeem or exchange stamps of this type.</p>
+      <p class="muted">Removing more stamps than the student holds creates a negative balance. New stamps pay it down first. The student needs a positive balance to exchange stamps of this type.</p>
       <button class="btn btn-danger btn-block" type="submit">Remove stamps</button>
     </form>
     {% else %}
     <p class="muted">An administrator needs to add a stamp type first.</p>
     {% endif %}
   </details>
-
-  <form class="card" method="post" action="/teacher/students/{{ student.id }}/edit" data-once>
-    <h2>Student details</h2>
-    {% if saved %}
-    <div class="alert-success" role="status"><p>Changes saved</p></div>
-    {% endif %}
-    {% if errors %}
-    <div class="alert-error" role="alert">
-      {% for e in errors %}<p>{{ e }}</p>{% endfor %}
-    </div>
-    {% endif %}
-    <div class="field">
-      <label for="first-name">First name</label>
-      <input id="first-name" name="first_name" value="{{ student.first_name }}" maxlength="50" autocomplete="off" required>
-    </div>
-    <div class="field">
-      <label for="last-name">Last name</label>
-      <input id="last-name" name="last_name" value="{{ student.last_name }}" maxlength="50" autocomplete="off" required>
-    </div>
-    <div class="field">
-      <label for="group-id">Group</label>
-      <select id="group-id" name="group_id">
-        {% for g in groups %}
-        <option value="{{ g.id }}"{% if g.id == student.group_id %} selected{% endif %}>{{ g.name }}{% if user.role == "admin" %} ({{ g.teacher.full_name }}){% endif %}</option>
-        {% endfor %}
-      </select>
-    </div>
-    <button class="btn btn-primary btn-block" type="submit">Save</button>
-  </form>
-
-  <div class="card">
-    <h2>Photo</h2>
-    {% if avatar_error %}
-    <div class="alert-error" role="alert"><p>{{ avatar_error }}</p></div>
-    {% endif %}
-    {% if student.avatar %}
-    <form method="post" action="/teacher/students/{{ student.id }}/avatar/delete"
-          data-confirm="Permanently delete the current photo? It won’t appear in photo history." data-once>
-      <button class="btn btn-danger btn-block" type="submit">Delete current photo</button>
-    </form>
-    {% endif %}
-    <form method="post" action="/teacher/students/{{ student.id }}/avatar" enctype="multipart/form-data" data-once>
-      <div class="field">
-        <label for="photo">Choose a new photo for this student</label>
-        <input id="photo" name="photo" type="file" accept="image/*,.heic,.heif" required>
-      </div>
-      <button class="btn btn-primary btn-block" type="submit">Upload photo</button>
-    </form>
-
-    <h3>Photo restrictions</h3>
-    {% if photo_locked %}<p class="muted">{{ photo_lock }}</p>{% else %}<p class="muted">This student can change their photo.</p>{% endif %}
-    <form method="post" action="/teacher/students/{{ student.id }}/avatar/lock" data-once>
-      <div class="field">
-        <label for="lock-period">Restriction duration</label>
-        <select id="lock-period" name="period">
-          <option value=""{% if photo_locked %} selected{% endif %}>Keep current restriction</option>
-          <option value="off"{% if not photo_locked %} selected{% endif %}>Allow photo changes</option>
-          <option value="1">For 1 day</option>
-          <option value="7">For 7 days</option>
-          <option value="30">For 30 days</option>
-          <option value="forever">Indefinitely</option>
-        </select>
-      </div>
-      <button class="btn btn-secondary btn-block" type="submit">Apply</button>
-    </form>
-
-    <h3>Previous photos</h3>
-    {% if photo_history %}
-    {% for item in photo_history %}
-    <div class="photo-history-item">
-      <span class="avatar avatar-lg"><img src="/media/{{ item.path }}" alt="" width="112" height="112" loading="lazy"></span>
-      <p class="muted">Replaced on {{ item.created_at|msk }}</p>
-      <form method="post" action="/teacher/students/{{ student.id }}/avatar/history/{{ item.id }}/delete"
-            data-confirm="Permanently delete this photo?" data-once>
-        <button class="btn btn-danger btn-block" type="submit">Delete</button>
-      </form>
-    </div>
-    {% endfor %}
-    {% else %}
-    <p class="muted">No previous photos yet.</p>
-    {% endif %}
-  </div>
 
   <div class="card">
     <h2>Account access</h2>

@@ -119,7 +119,7 @@ def test_unexpected_exception_renders_500_page(safe_client, world, monkeypatch):
     def boom(*a, **k):
         raise RuntimeError("внезапный сбой")
 
-    monkeypatch.setattr(mod, "_groups_page", boom)
+    monkeypatch.setattr(mod, "_teacher_home_context", boom)
     login_as(safe_client, "teach1")
     r = safe_client.get("/teacher")
     assert_html(r, 500)
@@ -136,6 +136,6 @@ def test_500_page_does_not_touch_db(safe_client, world, monkeypatch):
     monkeypatch.setattr(main_mod, "SessionLocal", broken)
     import app.routes.teacher as mod
 
-    monkeypatch.setattr(mod, "_groups_page", lambda *a, **k: 1 / 0)
+    monkeypatch.setattr(mod, "_teacher_home_context", lambda *a, **k: 1 / 0)
     login_as(safe_client, "teach1")
     assert_html(safe_client.get("/teacher"), 500)

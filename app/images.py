@@ -206,9 +206,7 @@ def delete_media(rel_path: str | None) -> None:
         logging.exception("Не удалось удалить файл %s", target)
 
 
-def save_shop_image(group_id: int, data: bytes) -> str:
-    """Картинка позиции магазина (как у вопросов): shop/<group_id>/<12 hex>.webp."""
-    return _save_fitted(f"shop/{group_id}", data, MAX_UPLOAD_BYTES)
+# Group shop item image saving (save_shop_image) was removed with group orders in migration 0020.
 
 
 STAMP_ART_SIDE = 512

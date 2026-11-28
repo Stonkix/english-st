@@ -12,6 +12,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="htmx-config" content='{"historyCacheSize":0,"refreshOnHistoryMiss":true,"includeIndicatorStyles":false}'>
+  <meta name="app-static-v" content="{{ static_v }}">
   <link rel="preload" href="/static/fonts/nunito-latin-800-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/static/css/app.css?v={{ static_v }}">
   <script src="/static/vendor/htmx.min.js" defer></script>
@@ -23,6 +24,7 @@
   <main id="main" tabindex="-1">
     {% block content %}{% endblock %}
   </main>
+  {% if local_preview_allowed(request) %}{% include "partials/local_preview.html" %}{% endif %}
   <dialog class="confirm-dialog" id="action-confirm" aria-labelledby="action-confirm-title" aria-describedby="action-confirm-message">
     <form method="dialog">
       <h2 id="action-confirm-title">Confirm action</h2>

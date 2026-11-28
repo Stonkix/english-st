@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Groups — English ST{% endblock %}
+{% block title %}My groups — English ST{% endblock %}
 
 {% macro students_word(n) -%}
 {{ n }} {{ "student" if n == 1 else "students" }}
@@ -24,16 +24,26 @@
   <div class="card"><p class="lead">No groups yet. Create a group to start adding students.</p></div>
   {% endif %}
 
-  <form class="card" method="post" action="/teacher/groups" data-once>
-    <h2>New group</h2>
-    {% if error %}
-    <div class="alert-error" role="alert"><p>{{ error }}</p></div>
-    {% endif %}
-    <div class="field">
-      <label for="group-name">Group name</label>
-      <input id="group-name" name="name" value="{{ name }}" maxlength="50" autocomplete="off" required>
+  <details class="profile-password"{% if error %} open{% endif %}>
+    <summary class="btn btn-secondary btn-block profile-password-toggle">Create group</summary>
+    <form class="card" method="post" action="/teacher/groups" data-once>
+      {% if error %}
+      <div class="alert-error" role="alert"><p>{{ error }}</p></div>
+      {% endif %}
+      <div class="field">
+        <label for="group-name">Group name</label>
+        <input id="group-name" name="name" value="{{ name }}" maxlength="50" autocomplete="off" required>
+      </div>
+      <button class="btn btn-primary btn-block" type="submit">Create group</button>
+    </form>
+  </details>
+
+  <section class="profile-section" aria-labelledby="assignments-heading">
+    <h2 id="assignments-heading">Assignments &amp; tests</h2>
+    <div class="card">
+      <p class="muted">Create question pools and schedule daily tasks.</p>
+      <a class="btn btn-secondary btn-block" href="/tasks">Open assignments &amp; tests</a>
     </div>
-    <button class="btn btn-primary btn-block" type="submit">Create group</button>
-  </form>
+  </section>
 </section>
 {% endblock %}

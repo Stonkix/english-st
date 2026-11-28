@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}{{ owner.full_name }} — English ST{% endblock %}
+
+{% block content %}
+<section class="page profile-page pets-page">
+  <a class="back-link" href="/friends">← Friends</a>
+
+  <div class="card profile-head">
+    {% set photo = owner|avatar_url %}
+    <span class="avatar avatar-lg" aria-hidden="true">
+      {%- if photo %}<img src="{{ photo }}" alt="" width="112" height="112">{% else %}{{ (owner.first_name[:1] ~ owner.last_name[:1])|upper }}{% endif -%}
+    </span>
+    <h1>{{ owner.full_name }}</h1>
+    <p class="muted">{{ "Teacher" if owner.role != "student" else (owner.group.name if owner.group else "Student") }}</p>
+    {% if can_message or (user.role in ("teacher", "admin") and owner.role == "student") %}
+    <div class="social-actions">
+      {% if can_message %}
+      <form method="post" action="/chat/new/person/{{ owner.id }}" data-once>
+        <button class="btn btn-primary btn-sm" type="submit">Message</button>
+      </form>
+      {% endif %}
+      {% if user.role in ("teacher", "admin") and owner.role == "student" %}
+      <a class="btn btn-secondary btn-sm" href="/teacher/students/{{ owner.id }}">Manage student</a>
+      {% endif %}
+    </div>
+    {% endif %}
+  </div>
+
+  {% if owner.bio %}
+  <div class="card bio-card">
+    <h2>About me</h2>
+    <p class="bio-text">{{ owner.bio }}</p>
+  </div>
+  {% endif %}
+
+  {% if pets %}
+  <h2>{{ "Pet" if pets|length == 1 else "Pets" }}</h2>
+  {% for pet in pets %}
+  <article class="card pet-card">
+    <div class="pet-stage">
+      <img class="pet-img" src="{{ pet.species|pet_image }}" width="140" height="140" alt="{{ pet.species.display_name }}">
+    </div>
+    <h3>{{ pet.name }}</h3>
+    <p class="muted">{{ pet.species.display_name }}</p>
+  </article>
+  {% endfor %}
+  {% endif %}
+</section>
+{% endblock %}

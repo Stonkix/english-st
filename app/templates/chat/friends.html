@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block title %}{{ 'New chat' if new_chat else 'Friends' }} - English ST{% endblock %}
+
+{% macro portrait(person) %}
+  {% set photo = person|avatar_url %}
+  <span class="avatar" aria-hidden="true">
+    {%- if photo %}<img src="{{ photo }}" alt="" width="48" height="48" loading="lazy">
+    {%- elif person %}{{ (person.first_name[:1] ~ person.last_name[:1])|upper }}
+    {%- else %}T{% endif -%}
+  </span>
+{% endmacro %}
+
+{% block content %}
+<section class="page friends-page">
+  <div class="social-heading">
+    <h1>{{ "New chat" if new_chat else "Friends" }}</h1>
+    {% if new_chat %}<a class="btn btn-secondary" href="/chat">Back to chats</a>{% endif %}
+  </div>
+  {% if contacts %}
+  <section class="friends-section">
+    <ul class="list">
+      {% for contact in contacts %}
+      <li class="list-item social-contact">
+        <a class="social-person" href="/users/{{ contact.id }}">
+          {{ portrait(contact) }}
+          <span class="list-item-main"><strong>{{ contact.full_name }}</strong><small>{{ "Teacher" if contact.role != "student" else ("Classmate" if user.role == "student" else contact.group.name) }}</small></span>
+        </a>
+        <div class="social-actions">
+          {% if not new_chat %}<a class="btn btn-secondary btn-sm" href="/users/{{ contact.id }}" aria-label="Visit {{ contact.full_name }}'s profile">Visit</a>{% endif %}
+          {% if user.role != "student" or contact.role != "student" %}
+          <form method="post" action="/chat/new/person/{{ contact.id }}" data-once>
+            <button class="btn btn-secondary btn-sm" type="submit" aria-label="Message {{ contact.full_name }}">Message</button>
+          </form>
+          {% endif %}
+        </div>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+
+  {% if new_chat and groups %}
+  <section class="friends-section">
+    <h2>{{ "Group chat" if user.role == "student" else "Group chats" }}</h2>
+    <ul class="list">
+      {% for group in groups %}
+      <li class="list-item social-contact">
+        <span class="list-item-main"><strong>{{ group.name }}</strong></span>
+        <form method="post" action="/chat/new/group/{{ group.id }}" data-once>
+          <button class="btn btn-secondary btn-sm" type="submit" aria-label="Message group {{ group.name }}">Message</button>
+        </form>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+
+  {% if not groups %}
+  <div class="card"><p class="lead">{{ "Your teacher will add you to a group." if user.role == "student" else "Create a group to see your students here." }}</p></div>
+  {% elif not contacts and not new_chat %}
+  <div class="card"><p class="lead">{{ "No classmates yet." if user.role == "student" else "No students in your groups yet." }}</p></div>
+  {% endif %}
+</section>
+{% endblock %}

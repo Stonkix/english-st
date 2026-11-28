@@ -381,14 +381,39 @@
     }
   }
 
+  let sidebarRequest;
+  async function refreshRoomList() {
+    const sidebar = document.getElementById("active-chat-rooms");
+    if (!sidebar) return;
+    sidebarRequest?.abort();
+    const controller = new AbortController();
+    sidebarRequest = controller;
+    try {
+      const response = await fetch(`/chat/sidebar?current=${ROOM}`, { signal: controller.signal });
+      if (!response.ok || response.redirected) return;
+      const html = await response.text();
+      if (!controller.signal.aborted) sidebar.innerHTML = html;
+    } finally {
+      if (sidebarRequest === controller) sidebarRequest = null;
+    }
+  }
+
   function updateRoomPreview(message) {
     const room = roomLayout?.querySelector(`[data-chat-room="${message.room_id}"]`);
-    if (!room || message.id <= Number(room.dataset.lastMessage)) return;
+    if (!room) {
+      refreshRoomList().catch(() => {});
+      return;
+    }
+    if (message.id <= Number(room.dataset.lastMessage)) return;
+    if (sidebarRequest) refreshRoomList().catch(() => {});
     room.dataset.lastMessage = message.id;
     const mine = message.author.id === data.me;
     const preview = { image: "Photo", sticker: "Sticker" }[message.kind] ?? message.text ?? "";
     room.querySelector(".chat-preview").textContent = (mine ? "You: " : "") + preview;
     room.querySelector("[data-room-time]").textContent = message.time;
+    const row = room.closest("li");
+    const firstRoom = row?.parentElement.firstElementChild.querySelector("[data-chat-room]");
+    if (firstRoom && message.id > Number(firstRoom.dataset.lastMessage)) row.parentElement.prepend(row);
     if (mine || message.room_id === ROOM) return;
     const count = Number(room.dataset.roomUnread) + 1;
     room.dataset.roomUnread = count;
@@ -410,6 +435,7 @@
       sendBtn.disabled = !input.value.trim();
       catchUp().catch(() => {});
       refreshReactions().catch(() => {});
+      refreshRoomList().catch(() => {});
     });
     socket.addEventListener("message", (event) => {
       let msg;

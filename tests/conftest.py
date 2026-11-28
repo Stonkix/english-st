@@ -31,7 +31,7 @@ def _clean_tables(_migrated):
     yield
     with engine.begin() as conn:
         # users и groups ссылаются друг на друга: сначала разрываем связь ученик -> группа
-        conn.execute(text("UPDATE users SET group_id = NULL"))
+        conn.execute(text("UPDATE users SET group_id = NULL, removed_from_group_id = NULL"))
         for table in reversed(Base.metadata.sorted_tables):
             conn.execute(table.delete())
 

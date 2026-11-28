@@ -1,9 +1,9 @@
 {% extends "base.html" %}
-{% block title %}Chat — English ST{% endblock %}
+{% block title %}Chats — English ST{% endblock %}
 
 {% block content %}
 <section class="page chat-list-page">
-  <h1>Chat</h1>
+  <div class="social-heading"><h1>Chats</h1><a class="btn btn-primary" href="/chat/new">New chat</a></div>
   {% include "partials/chat_rooms.html" %}
 </section>
 {% endblock %}

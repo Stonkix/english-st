@@ -1,17 +1,20 @@
 {% extends "base.html" %}
 {% from "partials/stamps.html" import chip, history_list %}
-{% block title %}My stamps — English ST{% endblock %}
+{% from "partials/coins.html" import coin_price %}
+{% block title %}Stamps & exchange — English ST{% endblock %}
 
 {% block content %}
 <section class="page">
   <a class="back-link" href="/">← Home</a>
-  <h1>My stamps</h1>
-  {% if balances %}
+  <h1>Stamps &amp; exchange</h1>
   <div class="card stamp-balances">
     {% for b in balances %}{{ chip(b.stamp_type, b.amount, big=true) }}{% endfor %}
+    {{ coin_price(user.coin_balance) }}
   </div>
-  {% endif %}
 
+  {% if coins_ok %}
+  <div class="alert-success" role="status"><p>Coins added to your balance.</p></div>
+  {% endif %}
   {% if got %}
   <div class="card stamp-drop" role="status">
     <img class="stamp-drop-art" src="{{ got|tx_picture }}" alt="" width="128" height="128">
@@ -21,8 +24,29 @@
   {% endif %}
   {% if error %}<div class="alert-error" role="alert"><p>{{ error }}</p></div>{% endif %}
 
+  <section class="card" id="coins">
+    <div class="social-heading"><h2>Exchange for coins</h2><div aria-label="Coin balance">{{ coin_price(user.coin_balance) }}</div></div>
+    {% for b in coin_balances %}
+    <div class="item-row">
+      <span class="item-row-main">
+        {{ chip(b.stamp_type, b.amount) }}
+        <small>1 {{ b.stamp_type.display_name }} stamp = {{ b.stamp_type.coin_rate }} {{ 'coin' if b.stamp_type.coin_rate == 1 else 'coins' }}</small>
+      </span>
+      {% if b.amount > 0 %}
+      <form class="exchange-go" method="post" action="/shop/coins/{{ b.stamp_type.id }}/exchange" data-once>
+        <label class="visually-hidden" for="coin-stamps-{{ b.stamp_type.id }}">{{ b.stamp_type.display_name }} stamps to exchange</label>
+        <input id="coin-stamps-{{ b.stamp_type.id }}" type="number" name="quantity" min="1" max="{{ [b.amount, exchange_max]|min }}" value="1" required>
+        <button class="btn btn-secondary btn-sm" type="submit">Exchange</button>
+      </form>
+      {% endif %}
+    </div>
+    {% else %}
+    <p class="muted">No stamps are available to exchange for coins.</p>
+    {% endfor %}
+  </section>
+
   {% if rules %}
-  <h2>Exchange</h2>
+  <h2>Exchange stamps</h2>
   <div class="exchange-list">
     {% for r in rules %}
     {% set can = have.get(r.from_type_id, 0) // r.from_amount %}

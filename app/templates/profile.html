@@ -1,4 +1,6 @@
 {% extends "base.html" %}
+{% from "partials/stamps.html" import chip %}
+{% from "partials/coins.html" import coin_price %}
 {% block title %}Profile — English ST{% endblock %}
 
 {% block content %}
@@ -20,8 +22,32 @@
       <noscript><button class="btn btn-secondary" type="submit">Upload photo</button></noscript>
     </form>
     {% endif %}
-    <h1>{{ user.first_name }} {{ user.last_name }}</h1>
+    <div class="inline-edit" data-inline-edit>
+      <div class="inline-edit-row" data-edit-display{% if name_errors %} hidden{% endif %}>
+        <h1>{{ user.first_name }} {{ user.last_name }}</h1>
+        <button class="edit-pencil-btn" type="button" data-edit-open aria-label="Edit name" title="Edit name">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>
+        </button>
+      </div>
+      <form class="inline-edit-form" method="post" action="/profile/name" data-edit-form data-once{% if not name_errors %} hidden{% endif %}>
+        {% if name_errors %}<div class="alert-error" role="alert">{% for error in name_errors %}<p>{{ error }}</p>{% endfor %}</div>{% endif %}
+        <div class="field">
+          <label for="profile-first-name">First name</label>
+          <input id="profile-first-name" name="first_name" value="{{ first_name|default(user.first_name) }}" maxlength="50" autocomplete="given-name" required>
+        </div>
+        <div class="field">
+          <label for="profile-last-name">Last name</label>
+          <input id="profile-last-name" name="last_name" value="{{ last_name|default(user.last_name) }}" maxlength="50" autocomplete="family-name" required>
+        </div>
+        <div class="inline-edit-actions">
+          <button class="btn btn-primary btn-sm" type="submit">Save</button>
+          <button class="btn btn-secondary btn-sm" type="button" data-edit-cancel>Cancel</button>
+        </div>
+      </form>
+    </div>
+    {% if name_saved %}<div class="alert-success" role="status"><p>Name updated</p></div>{% endif %}
     <p class="muted">Username: <strong>{{ user.login }}</strong></p>
+    {% if user.bio %}<p class="profile-bio">{{ user.bio }}</p>{% endif %}
     {% if avatar_lock %}
     <div class="alert-error" role="status"><p>{{ avatar_lock }}</p></div>
     {% elif avatar_error %}
@@ -34,47 +60,126 @@
     {% endif %}
   </div>
 
-  {% if user.role == "student" %}<a class="btn btn-secondary btn-block" href="/stamps">My stamps and activity</a>{% endif %}
-
-  {% if password_ok %}
-  <div class="alert-success" role="status"><p>Password changed</p></div>
-  {% endif %}
-  <details class="profile-password"{% if password_errors %} open{% endif %}>
-    <summary class="btn btn-secondary btn-block profile-password-toggle">Change password</summary>
-    <form class="card" method="post" action="/profile/password">
-      {% if password_errors %}
-      <div class="alert-error" role="alert">
-        {% for e in password_errors %}<p>{{ e }}</p>{% endfor %}
-      </div>
-      {% endif %}
+  {% if bio_saved %}<div class="alert-success" role="status"><p>About me updated</p></div>{% endif %}
+  <details id="bio" class="profile-password"{% if bio_errors %} open{% endif %}>
+    <summary class="btn btn-secondary btn-block profile-password-toggle">About me</summary>
+    <form class="card" method="post" action="/profile/bio">
+      {% if bio_errors %}<div class="alert-error" role="alert">{% for error in bio_errors %}<p>{{ error }}</p>{% endfor %}</div>{% endif %}
       <div class="field">
-        <label for="current-password">Current password</label>
-        <div class="input-wrap">
-          <input id="current-password" name="current" type="password" autocomplete="current-password" required>
-          <button class="input-toggle" type="button" data-toggle-password="current-password" aria-controls="current-password" aria-pressed="false" hidden>Show</button>
-        </div>
+        <label for="profile-bio">About me</label>
+        <textarea id="profile-bio" name="bio" maxlength="300" rows="3" placeholder="Tell others a little about yourself">{{ bio_value|default(user.bio) }}</textarea>
       </div>
-      <div class="field">
-        <label for="new-password">New password</label>
-        <div class="input-wrap">
-          <input id="new-password" name="new" type="password" autocomplete="new-password" required>
-          <button class="input-toggle" type="button" data-toggle-password="new-password" aria-controls="new-password" aria-pressed="false" hidden>Show</button>
-        </div>
-      </div>
-      {% with for_id="new-password" %}{% include "partials/password_rules.html" %}{% endwith %}
-      <div class="field">
-        <label for="repeat-password">Confirm new password</label>
-        <div class="input-wrap">
-          <input id="repeat-password" name="repeat" type="password" autocomplete="new-password" required>
-          <button class="input-toggle" type="button" data-toggle-password="repeat-password" aria-controls="repeat-password" aria-pressed="false" hidden>Show</button>
-        </div>
-      </div>
-      <button class="btn btn-primary btn-block" type="submit">Save password</button>
+      <button class="btn btn-primary btn-block" type="submit">Save about me</button>
     </form>
   </details>
 
-  <form method="post" action="/logout">
-    <button class="btn btn-secondary btn-block" type="submit">Sign out</button>
-  </form>
+  {% if user.role == "student" %}
+  <a class="card stamp-balances" href="/stamps" aria-label="Open stamps and coin exchange">
+    {% for b in balances %}{{ chip(b.stamp_type, b.amount, big=true) }}{% endfor %}
+    {{ coin_price(user.coin_balance) }}
+  </a>
+  {% endif %}
+
+  <section class="card profile-section">
+    <div class="social-heading">
+      <h2>My pets</h2>
+      {% if not pet_statuses %}<a class="btn btn-secondary btn-sm" href="/shop">Adopt in shop</a>{% endif %}
+    </div>
+    {% if pet_statuses %}
+    <ul class="list">
+      {% for s in pet_statuses %}
+      <li><a class="list-item" href="/pets#pet-{{ s.pet.id }}">
+        <img src="{{ s.pet.species|pet_image }}" alt="" width="48" height="48">
+        <span class="list-item-main">
+          <strong>{{ s.pet.name }}</strong>
+          <small>{{ s.pet.species.display_name }} · {% if s.done %}Care complete{% elif s.hungry and not s.cleaned %}Hungry and needs cleaning{% elif s.hungry %}Hungry{% else %}Needs cleaning{% endif %}</small>
+        </span>
+      </a></li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="muted">You don’t have a pet yet. Adopt one in the shop.</p>
+    {% endif %}
+  </section>
+
+  <section class="card profile-section">
+    <div class="social-heading">
+      <h2>Friends</h2>
+      {% if friends_list %}<a class="btn btn-secondary btn-sm" href="/friends">All friends</a>{% endif %}
+    </div>
+    {% if friends_list %}
+    <ul class="list">
+      {% for contact in friends_list %}
+      {% set cphoto = contact|avatar_url %}
+      <li class="list-item social-contact">
+        <a class="social-person" href="/users/{{ contact.id }}">
+          <span class="avatar" aria-hidden="true">
+            {%- if cphoto %}<img src="{{ cphoto }}" alt="" width="48" height="48" loading="lazy">
+            {%- else %}{{ (contact.first_name[:1] ~ contact.last_name[:1])|upper }}{% endif -%}
+          </span>
+          <span class="list-item-main">
+            <strong>{{ contact.full_name }}</strong>
+            <small>{{ "Teacher" if contact.role != "student" else ("Classmate" if user.role == "student" else contact.group.name) }}</small>
+          </span>
+        </a>
+        {% if user.role != "student" or contact.role != "student" %}
+        <form method="post" action="/chat/new/person/{{ contact.id }}" data-once>
+          <button class="btn btn-secondary btn-sm" type="submit" aria-label="Message {{ contact.full_name }}">Message</button>
+        </form>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% elif not has_group %}
+    <p class="muted">{{ "Your teacher will add you to a group." if user.role == "student" else "Create a group to see your students here." }}</p>
+    {% else %}
+    <p class="muted">{{ "No classmates yet." if user.role == "student" else "No students in your groups yet." }}</p>
+    {% endif %}
+  </section>
+
+  <section class="profile-settings" aria-labelledby="settings-heading">
+    <h2 id="settings-heading">Settings</h2>
+
+    {% if password_ok %}
+    <div class="alert-success" role="status"><p>Password changed</p></div>
+    {% endif %}
+    <details class="profile-password"{% if password_errors %} open{% endif %}>
+      <summary class="btn btn-secondary btn-block profile-password-toggle">Change password</summary>
+      <form class="card" method="post" action="/profile/password">
+        {% if password_errors %}
+        <div class="alert-error" role="alert">
+          {% for e in password_errors %}<p>{{ e }}</p>{% endfor %}
+        </div>
+        {% endif %}
+        <div class="field">
+          <label for="current-password">Current password</label>
+          <div class="input-wrap">
+            <input id="current-password" name="current" type="password" autocomplete="current-password" required>
+            <button class="input-toggle" type="button" data-toggle-password="current-password" aria-controls="current-password" aria-pressed="false" hidden>Show</button>
+          </div>
+        </div>
+        <div class="field">
+          <label for="new-password">New password</label>
+          <div class="input-wrap">
+            <input id="new-password" name="new" type="password" autocomplete="new-password" required>
+            <button class="input-toggle" type="button" data-toggle-password="new-password" aria-controls="new-password" aria-pressed="false" hidden>Show</button>
+          </div>
+        </div>
+        {% with for_id="new-password" %}{% include "partials/password_rules.html" %}{% endwith %}
+        <div class="field">
+          <label for="repeat-password">Confirm new password</label>
+          <div class="input-wrap">
+            <input id="repeat-password" name="repeat" type="password" autocomplete="new-password" required>
+            <button class="input-toggle" type="button" data-toggle-password="repeat-password" aria-controls="repeat-password" aria-pressed="false" hidden>Show</button>
+          </div>
+        </div>
+        <button class="btn btn-primary btn-block" type="submit">Save password</button>
+      </form>
+    </details>
+
+    <form method="post" action="/logout">
+      <button class="btn btn-secondary btn-block" type="submit">Sign out</button>
+    </form>
+  </section>
 </section>
 {% endblock %}

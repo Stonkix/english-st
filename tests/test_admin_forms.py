@@ -135,6 +135,6 @@ def test_journals_are_read_only(client, db):
     from tests.factories import login_as, make_user
     make_user(db, role="admin", login="adm")
     login_as(client, "adm")
-    for slug in ("stamp-transaction", "order", "chat-message"):
+    for slug in ("stamp-transaction", "chat-message"):
         assert client.get(f"/admin/{slug}/list").status_code == 200, slug
         assert client.get(f"/admin/{slug}/create").status_code in (403, 404), slug

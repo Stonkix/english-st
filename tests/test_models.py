@@ -32,4 +32,17 @@ def test_migration_matches_models():
     from app.db import Base, engine
 
     with engine.connect() as conn:
-        assert compare_metadata(MigrationContext.configure(conn), Base.metadata) == []
+        options = {}
+        if conn.dialect.name == "sqlite":
+            # SQLite enforces this inline foreign key, but SQLAlchemy reflection misses its ON DELETE clause.
+            actual = conn.exec_driver_sql("PRAGMA foreign_key_list(chat_messages)").all()
+            assert [(row[2], row[4], row[6]) for row in actual if row[3] == "reply_to_id"] == [
+                ("chat_messages", "id", "SET NULL"),
+            ]
+
+            def include_object(obj, name, type_, reflected, compare_to):
+                return not (type_ == "foreign_key_constraint" and obj.table.name == "chat_messages"
+                            and obj.column_keys == ["reply_to_id"])
+
+            options["include_object"] = include_object
+        assert compare_metadata(MigrationContext.configure(conn, opts=options), Base.metadata) == []

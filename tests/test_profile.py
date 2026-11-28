@@ -25,16 +25,17 @@ def test_profile_requires_login(client):
     assert r.status_code == 303 and r.headers["location"] == "/login"
 
 
-def test_profile_shows_name_read_only(client, db):
+def test_profile_shows_name_with_inline_edit(client, db):
     make_user(db, login="kid", first_name="Маша", last_name="Лисицына")
     login_as(client, "kid")
     r = client.get("/profile")
     assert r.status_code == 200
     assert "Маша Лисицына" in r.text and "kid" in r.text
-    assert 'name="first_name"' not in r.text and 'name="last_name"' not in r.text
+    assert 'aria-label="Edit name"' in r.text and "data-edit-form" in r.text
     assert ">МЛ<" in r.text.replace(" ", "").replace("\n", "")  # без фото — кружок с инициалами
     assert 'class="avatar avatar-lg profile-avatar-picker"' in r.text and "data-avatar-upload" in r.text
-    assert "Add photo" in r.text and "Ask your teacher to update your name." not in r.text
+    assert "Add photo" in r.text and "Edit name" in r.text  # только aria-label/title у карандашика, не кнопка в Settings
+    assert ">Edit name<" not in r.text
     assert "Sign out" in r.text
 
 
@@ -382,3 +383,84 @@ def test_decode_respects_exif_orientation():
     img = _decode_square(b.getvalue())
     top, bottom = img.getpixel((256, 40)), img.getpixel((256, 470))
     assert top[0] > 200 and top[2] < 60 and bottom[2] > 200 and bottom[0] < 60
+
+
+def test_teacher_can_edit_name_from_profile(client, db):
+    teacher = make_user(db, role="teacher", login="teach")
+    student = make_user(db, login="student")
+    login_as(client, teacher.login)
+    assert 'aria-label="Edit name"' in client.get("/profile").text
+    assert client.post("/profile/name", data={"first_name": "", "last_name": "Stone"}).status_code == 400
+    response = client.post("/profile/name", data={"first_name": " Mia ", "last_name": "Stone"})
+    assert "Name updated" in response.text and "Mia Stone" in response.text
+    login_as(client, student.login)
+    assert 'aria-label="Edit name"' in client.get("/profile").text
+    student_resp = client.post("/profile/name", data={"first_name": "Alex", "last_name": "Stone"})
+    assert "Name updated" in student_resp.text and "Alex Stone" in student_resp.text
+
+
+def test_user_can_edit_bio_and_visit_classmate_or_teacher_profile(client, db):
+    from tests.factories import make_group, seed_filter
+
+    seed_filter(db)
+    teacher = make_user(db, role="teacher", login="teach", first_name="Mia", last_name="Stone")
+    group = make_group(db, teacher, name="5A")
+    alice = make_user(db, login="alice", group=group, first_name="Alice", last_name="Brown")
+    bob = make_user(db, login="bob", group=group, first_name="Bob", last_name="Green")
+    stranger = make_user(db, login="stranger", first_name="Dan", last_name="Gray")
+
+    login_as(client, alice.login)
+    upload(client, jpeg(600, 600))
+    db.refresh(alice)
+
+    assert client.post("/profile/bio", data={"bio": "Сука"}).status_code == 400
+    assert client.post("/profile/bio", data={"bio": "x" * 301}).status_code == 400
+    saved = client.post("/profile/bio", data={"bio": "  I love reading books.\n\n\nAnd cats!  "})
+    assert saved.status_code == 200
+    assert "About me updated" in saved.text and "I love reading books.\n\nAnd cats!" in saved.text
+
+    # Self URL redirects to own profile.
+    self_resp = client.get(f"/users/{alice.id}", follow_redirects=False)
+    assert self_resp.status_code == 303 and self_resp.headers["location"] == "/profile"
+
+    # Classmate sees avatar, name, bio, and no pets section when there are no pets.
+    login_as(client, bob.login)
+    profile_view = client.get(f"/users/{alice.id}")
+    assert profile_view.status_code == 200
+    assert "Alice Brown" in profile_view.text
+    assert f'src="/media/{alice.avatar}"' in profile_view.text
+    assert "I love reading books.\n\nAnd cats!" in profile_view.text
+    assert "<h2>Pet" not in profile_view.text
+    assert client.get(f"/media/{alice.avatar}").status_code == 200
+
+    # Unrelated student cannot view profile or avatar.
+    login_as(client, stranger.login)
+    assert client.get(f"/users/{alice.id}").status_code == 404
+
+
+def test_student_five_tab_nav_and_profile_sections(client, db):
+    from app import pets
+    from app.models import PetConfig, PetSpecies
+    from tests.factories import make_group
+
+    teacher = make_user(db, role="teacher", login="teach", first_name="Mia", last_name="Stone")
+    group = make_group(db, teacher, name="5A")
+    alice = make_user(db, login="alice", group=group, first_name="Alice", last_name="Brown")
+    bob = make_user(db, login="bob", group=group, first_name="Bob", last_name="Green")
+    cat = PetSpecies(code="cat", name="Кошечка", price=15, sort_order=1)
+    db.add_all([cat, PetConfig(id=1)])
+    alice.coin_balance = 20
+    db.commit()
+    pets.buy_pet(db, alice, cat.id, "Mochi")
+
+    login_as(client, alice.login)
+    profile_html = client.get("/profile").text
+    # Student nav has 5 top-level tabs: Home, Chats, Ranking, Shop, Profile.
+    for href in ('href="/"', 'href="/chat"', 'href="/ranking"', 'href="/shop"', 'href="/profile"'):
+        assert href in profile_html
+    assert '<span>Friends</span>' not in profile_html and '<span>Pets</span>' not in profile_html
+    # Student profile contains bio, coins/stamps (link to /stamps), pets (clickable, no care button), friends, and settings.
+    for expected in ("About me", "My pets", "Mochi", "Friends", "Mia Stone", "Bob Green", "Settings", "Change password", "20"):
+        assert expected in profile_html
+    assert "My stamps and activity" not in profile_html and "Care for pets" not in profile_html
+    assert 'href="/stamps"' in profile_html and f'href="/pets#pet-' in profile_html

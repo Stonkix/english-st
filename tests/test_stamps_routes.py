@@ -104,19 +104,21 @@ def test_admin_stamp_types(client, db):
     db.commit()
     make_user(db, role="admin", login="adm")
     login_as(client, "adm")
-    r = client.post("/school/stamps", data={"name": "  Яблочко ", "icon": "apple", "color": "red", "sort_order": "1"},
+    r = client.post("/school/stamps", data={"name": "  Яблочко ", "icon": "apple", "color": "red", "sort_order": "1", "coin_rate": "5"},
                     follow_redirects=False)
     assert r.status_code == 303
     apple = db.query(StampType).one()
-    assert apple.name == "Яблочко" and apple.is_active
+    assert apple.name == "Яблочко" and apple.is_active and apple.coin_rate == 5
+    r = client.post("/school/stamps", data={"name": "Груша", "icon": "apple", "color": "red", "sort_order": "2", "coin_rate": "0"})
+    assert "Enter a coin rate from 1 to 10,000" in r.text
     r = client.post("/school/stamps", data={"name": "Яблочко", "icon": "apple", "color": "red", "sort_order": "2"})
     assert "This name is already in use" in r.text
     r = client.post("/school/stamps", data={"name": "X", "icon": "../evil", "color": "red", "sort_order": "2"})
     assert "Choose an icon and a color" in r.text
-    client.post(f"/school/stamps/{apple.id}", data={"name": "Яблоко", "icon": "apple", "color": "green", "sort_order": "1"})
+    client.post(f"/school/stamps/{apple.id}", data={"name": "Яблоко", "icon": "apple", "color": "green", "sort_order": "1", "coin_rate": "12"})
     db.refresh(apple)
-    assert apple.name == "Яблоко" and apple.color == "green" and not apple.is_active
-    assert "Яблоко" in client.get("/school/stamps").text
+    assert apple.name == "Яблоко" and apple.color == "green" and not apple.is_active and apple.coin_rate == 12
+    assert "Яблоко" in client.get("/school/stamps").text and "12 coins" in client.get("/school/stamps").text
 
 
 def test_stamp_types_admin_only(client, db):
@@ -134,8 +136,6 @@ def test_huge_ids_in_forms_are_rejected_not_500(client, db):
     big = str(10**30)
     assert "Choose a stamp type" in client.post(f"/teacher/students/{kid.id}/stamps", data={"stamp_type_id": big, "amount": "1"}).text
     assert "Choose a stamp type, a quantity" in client.post(f"/tasks/groups/{g.id}/rewards", data={"stamp_type_id": big, "amount": "1"}).text
-    r = client.post(f"/shop/groups/{g.id}/items", data={"title": "x", "price_type_id": big, "price_amount": big})
-    assert r.status_code == 400 and "Choose the stamp type to use as currency" in r.text
 
 
 # ---------- рисовки и обмен ----------
@@ -294,3 +294,15 @@ def test_test_rewards_crud_and_home_preview(client, db):
     login_as(client, "teach")
     client.post(f"/tasks/tests/{test.id}/rewards/{reward.id}/delete")
     assert db.query(DailyReward).filter_by(test_id=test.id).count() == 0
+
+
+def test_student_home_shows_both_award_and_penalty_stamp_notices(client, db):
+    star, _ = _types(db)
+    t = make_user(db, role="teacher", login="teach")
+    kid = make_user(db, login="kid")
+    stamps.give(db, t, kid, star.id, 3, "Great homework")
+    stamps.take(db, t, kid, star.id, 1, "Late arrival")
+    login_as(client, kid.login)
+    home = client.get("/").text
+    assert "Your teacher awarded stamps" in home and "Great homework" in home
+    assert "Your teacher removed stamps" in home and "Late arrival" in home

@@ -51,20 +51,94 @@ def _data(html: str) -> dict:
 
 def test_rooms_page_and_nav_badge(client, db):
     t, g, s1, s2 = _school(db)
-    room = chat.group_room(db, g.id)
-    chat.post_text(db, s2, room, "привет")
+    room, direct = chat.group_room(db, g.id), chat.direct_room(db, s1.id)
+    chat.post_text(db, t, direct, "Hello from your teacher")
     login_as(client, "stud1")
     html = client.get("/chat").text
-    assert "Group “5А”" in html and t.full_name in html and "привет" in html
-    assert 'class="chat-unread"' in html and "tabbar-badge" in html
-    client.get(f"/chat/{room.id}")  # открыл — прочитал
+    assert "<h1>Chats</h1>" in html and 'href="/chat" aria-current="page"' in html
+    assert html.count('data-chat-room=') == 1 and f'data-chat-room="{direct.id}"' in html
+    assert "Hello from your teacher" in html and 'id="chat-nav-count" class="tabbar-count"><span' in html
+
+    friends = client.get("/friends").text
+    assert "<h1>Friends</h1>" in friends and 'href="/profile" aria-current="page"' in friends
+    assert t.full_name in friends and s2.full_name in friends and s1.full_name not in friends
+    assert f'action="/chat/new/person/{t.id}"' in friends and f'action="/chat/new/person/{s2.id}"' not in friends
+    assert f'href="/users/{s2.id}"' in friends and '/pets/visits' not in friends
+    assert 'btn-sm' in friends and 'mini-btn' not in friends
+    assert f'action="/chat/new/group/{g.id}"' in client.get("/chat/new").text
+    assert 'class="chat-unread"' not in friends
+
+    client.get(f"/chat/{direct.id}")
+    html = client.get("/chat").text
+    assert f'data-chat-room="{direct.id}"' in html and "tabbar-badge" not in html
+
+    chat.post_text(db, s1, direct, "My first message")
+    chat.limiter.reset()
+    chat.post_text(db, t, direct, "Unread reply")
+    html = client.get("/chat").text
+    assert html.count('data-chat-room=') == 1 and f'data-chat-room="{direct.id}"' in html
+    assert "Unread reply" in html and 'id="chat-nav-count" class="tabbar-count"><span' in html
+    client.get(f"/chat/{direct.id}")
     assert "tabbar-badge" not in client.get("/chat").text
 
 
 def test_student_without_group(client, db):
     make_user(db, login="lonely")
     login_as(client, "lonely")
-    assert "Chat will be available" in client.get("/chat").text
+    assert "Your teacher will add you to a group." in client.get("/friends").text
+    assert "No chats yet" in client.get("/chat").text
+
+
+def test_new_teacher_chat_appears_for_both_after_first_message(client, db):
+    teacher, group, student, peer = _school(db)
+    stranger = make_user(db, login="outsider", group=make_group(db, teacher, name="Other class"))
+    login_as(client, student.login)
+    assert client.post(f"/chat/new/person/{stranger.id}").status_code == 404
+    assert client.post(f"/chat/new/person/{peer.id}").status_code == 404
+    response = client.post(f"/chat/new/person/{teacher.id}", follow_redirects=False)
+    assert response.status_code == 303
+    url = response.headers["location"]
+    room_id = int(url.rsplit("/", 1)[1])
+    assert 'data-chat-room=' not in client.get(url).text
+    assert 'data-chat-room=' not in client.get("/chat").text
+
+    with TestClient(app, headers={"Origin": "http://testserver"}) as other:
+        login_as(other, teacher.login)
+        assert other.post(f"/chat/new/person/{student.id}", follow_redirects=False).headers["location"] == url
+        with other.websocket_connect("/ws/chat") as socket:
+            assert client.post(f"{url}/image", files={"image": ("first.png", _png(), "image/png")}).status_code == 200
+            event = socket.receive_json()
+            assert event["message"]["room_id"] == room_id and event["message"]["kind"] == "image"
+        assert f'data-chat-room="{room_id}"' in other.get("/chat").text
+    assert f'data-chat-room="{room_id}"' in client.get(f"/chat/sidebar?current={room_id}").text
+
+    login_as(client, stranger.login)
+    assert client.get(url).status_code == 404
+    with TestClient(app, headers={"Origin": "http://testserver"}) as staff:
+        login_as(staff, teacher.login)
+        staff.post(f"/teacher/groups/{group.id}/students/{student.id}/remove")
+    login_as(client, student.login)
+    assert client.get(url).status_code == 404 and 'data-chat-room=' not in client.get("/chat").text
+
+
+def test_teacher_friends_list_shows_only_own_groups_and_students(client, db):
+    _, group, student1, student2 = _school(db)
+    other = make_user(db, role="teacher", login="other-teacher")
+    other_group = make_group(db, other, name="Other class")
+    other_student = make_user(db, group=other_group, first_name="Another", last_name="Student")
+    login_as(client, "teach")
+    html = client.get("/friends").text
+    assert "<h1>Friends</h1>" in html and 'href="/profile" aria-current="page"' in html
+    assert group.name in html and student1.full_name in html and student2.full_name in html
+    assert html.count('action="/chat/new/person/') == 2
+    assert other_group.name not in html and other_student.full_name not in html
+
+
+def test_teacher_friends_empty_group_shows_notice(client, db):
+    teacher = make_user(db, role="teacher", login="empty-teach")
+    make_group(db, teacher, name="Empty class")
+    login_as(client, teacher.login)
+    assert "No students in your groups yet." in client.get("/friends").text
 
 
 def test_room_page_data_and_access(client, db):

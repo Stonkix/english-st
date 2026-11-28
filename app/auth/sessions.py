@@ -16,7 +16,7 @@ from app.config import settings
 from app.models import Session, User
 from app.timeutil import utcnow
 
-COOKIE_NAME = "est_session"
+COOKIE_NAME = "est_preview_session" if settings.preview_enabled else "est_session"
 SESSION_TTL = timedelta(days=30)
 TOUCH_EVERY = timedelta(hours=1)
 

@@ -220,6 +220,16 @@ def _stamp_errors(db: DbSession, name: str, icon: str, color: str, sort_order: s
     return errors
 
 
+def _parse_coin_rate(raw: str) -> tuple[int | None, str | None]:
+    raw = raw.strip()
+    if not raw:
+        return None, None
+    value = form_int(raw, 1, 10_000)
+    if value is None:
+        return None, "Enter a coin rate from 1 to 10,000, or leave blank"
+    return value, None
+
+
 @router.get("/stamps")
 def stamp_types(request: Request, user: User = Depends(admin_only), db: DbSession = Depends(get_db)):
     return _stamps_page(request, db, user)
@@ -232,15 +242,19 @@ def create_stamp_type(
     icon: str = Form(""),
     color: str = Form(""),
     sort_order: str = Form("0"),
+    coin_rate: str = Form(""),
     user: User = Depends(admin_only),
     db: DbSession = Depends(get_db),
 ):
     name = " ".join(name.split())
     errors = _stamp_errors(db, name, icon, color, sort_order, None)
+    parsed_rate, rate_error = _parse_coin_rate(coin_rate)
+    if rate_error:
+        errors.append(rate_error)
     if errors:
-        values = {"name": name, "icon": icon, "color": color, "sort_order": sort_order}
+        values = {"name": name, "icon": icon, "color": color, "sort_order": sort_order, "coin_rate": coin_rate.strip()}
         return _stamps_page(request, db, user, errors={"new": errors}, values={"new": values})
-    db.add(StampType(name=name, icon=icon, color=color, sort_order=int(sort_order)))
+    db.add(StampType(name=name, icon=icon, color=color, sort_order=int(sort_order), coin_rate=parsed_rate))
     db.commit()
     return RedirectResponse("/school/stamps", status_code=303)
 
@@ -253,6 +267,7 @@ def edit_stamp_type(
     icon: str = Form(""),
     color: str = Form(""),
     sort_order: str = Form("0"),
+    coin_rate: str = Form(""),
     is_active: str = Form(""),
     craftable: str = Form(""),
     user: User = Depends(admin_only),
@@ -264,14 +279,18 @@ def edit_stamp_type(
         raise HTTPException(404)
     name = " ".join(name.split())
     errors = _stamp_errors(db, name, icon, color, sort_order, stamp_type.id)
+    parsed_rate, rate_error = _parse_coin_rate(coin_rate)
+    if rate_error:
+        errors.append(rate_error)
     if errors:
         values = {
-            "name": name, "icon": icon, "color": color, "sort_order": sort_order,
+            "name": name, "icon": icon, "color": color, "sort_order": sort_order, "coin_rate": coin_rate.strip(),
             "is_active": bool(is_active), "craftable": bool(craftable),
         }
         return _stamps_page(request, db, user, errors={stamp_type.id: errors}, values={stamp_type.id: values})
     stamp_type.name, stamp_type.icon, stamp_type.color = name, icon, color
     stamp_type.sort_order, stamp_type.is_active = int(sort_order), bool(is_active)
+    stamp_type.coin_rate = parsed_rate
     stamp_type.craftable = bool(craftable)  # правила обмена «в этот вид» перестают работать сразу (см. stamps._usable)
     db.commit()
     return RedirectResponse("/school/stamps", status_code=303)
@@ -467,7 +486,7 @@ def delete_topic(topic_id: Id, user: User = Depends(admin_only), db: DbSession =
 def _pets_page(request: Request, db: DbSession, user: User, error: str | None = None, saved: bool = False):
     context = {
         "user": user, "cfg": pets.config(db), "species": pets.species_list(db, active_only=False),
-        "stamp_types": stamps.active_types(db), "error": error, "saved": saved,
+        "error": error, "saved": saved,
     }
     return templates.TemplateResponse(request, "school/pets.html", context, status_code=400 if error else 200)
 
@@ -486,24 +505,20 @@ async def save_pets_settings(request: Request, user: User = Depends(admin_only),
         return str(form.get(key, "") or "")
 
     cfg = pets.config(db)
-    currency = db.get(StampType, form_int(get("price_type_id"), 1) or 0) if form_int(get("price_type_id"), 1) else None
     values = {
-        "food_pack_price": form_int(get("food_pack_price"), 1, 1000),
+        "food_pack_price": form_int(get("food_pack_price"), 1, 25_000),
         "food_pack_size": form_int(get("food_pack_size"), 1, 100),
         "food_max": form_int(get("food_max"), 1, 1000),
         "runaway_days": form_int(get("runaway_days"), 1, 30),
     }
-    if currency is None or not currency.is_active:
-        return _pets_page(request, db, user, "Choose the stamp type to use as currency")
     if None in values.values():
-        return _pets_page(request, db, user, "Use these ranges: pack price 1–1000, portions per pack 1–100, stock limit 1–1000, days without care 1–30")
+        return _pets_page(request, db, user, "Use these ranges: pack price 1–25,000, portions per pack 1–100, stock limit 1–1000, days without care 1–30")
     if values["food_max"] < values["food_pack_size"]:
         return _pets_page(request, db, user, "The food stock limit must fit at least one pack")
     species = pets.species_list(db, active_only=False)
-    prices = {sp.id: form_int(get(f"price_{sp.id}"), 1, 10000) for sp in species}
+    prices = {sp.id: form_int(get(f"price_{sp.id}"), 1, 250_000) for sp in species}
     if None in prices.values():
-        return _pets_page(request, db, user, "Enter a pet price from 1 to 10,000")
-    cfg.price_type_id = currency.id
+        return _pets_page(request, db, user, "Enter a pet price from 1 to 250,000 coins")
     for key, value in values.items():
         setattr(cfg, key, value)
     for sp in species:

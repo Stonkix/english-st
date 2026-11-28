@@ -8,7 +8,7 @@
   {%- elif name == "profile" %}
   <circle cx="16" cy="10.5" r="6" fill="#CE82FF"/>
   <path d="M5 28v-1a11 9 0 0 1 22 0v1z" fill="#A560E8"/>
-  {%- elif name == "groups" %}
+  {%- elif name in ("groups", "friends") %}
   <circle cx="22.5" cy="11.5" r="4.5" fill="#84D8FF"/>
   <path d="M17 28v-2a7.5 7 0 0 1 13.5-4v6z" fill="#84D8FF"/>
   <circle cx="12" cy="10.5" r="5.5" fill="#1CB0F6"/>
@@ -46,29 +46,30 @@
   {%- endif %}
 </svg>
 {%- endmacro %}
-{% set items = [("Home", "/", "home")] if user.role == "student" else [("Groups", "/teacher", "groups"), ("Assignments", "/tasks", "tasks")] %}
-{% set items = items + [("Ranking", "/ranking", "ranking")] %}
-{% set items = items + [("Chat", "/chat", "chat")] %}
-{% set items = items + ([("Shop", "/shop", "shop"), ("Pets", "/pets", "pets")] if user.role == "student" else [("Requests", "/orders", "orders")]) %}
-{% set unread = chat_unread(user) %}
-{% set pending = orders_pending(user) %}
+{% if user.role == "student" %}
+{% set items = [("Home", "/", "home"), ("Chats", "/chat", "chat"), ("Ranking", "/ranking", "ranking"), ("Shop", "/shop", "shop"), ("Profile", "/profile", "profile")] %}
+{% else %}
+{% set items = [("Home", "/teacher", "home"), ("My Groups", "/teacher/groups", "groups"), ("Chats", "/chat", "chat"), ("Shop", "/shop", "shop")] %}
 {% if user.role == "admin" %}{% set items = items + [("School", "/school", "school")] %}{% endif %}
 {% set items = items + [("Profile", "/profile", "profile")] %}
+{% endif %}
+{% set unread = chat_unread(user) %}
 {% set path = request.url.path %}
 {% set can_switch_tabs = request.method == "GET" and path in (items | map(attribute=1) | list) %}
-<nav class="tabbar" aria-label="Main navigation"{% if can_switch_tabs %}
+<nav class="tabbar" aria-label="Main navigation"{% if user.role == 'admin' %} data-admin-navigation{% endif %}{% if can_switch_tabs %}
      data-tab-navigation hx-boost="true" hx-target="#main" hx-select="#main"
-     hx-select-oob="#chat-nav-count,#orders-nav-count" hx-swap="outerHTML show:window:top"
+     hx-select-oob="#chat-nav-count" hx-swap="outerHTML show:window:top"
      hx-sync="closest nav:replace" hx-request='{"timeout":12000}'{% endif %}>
   <a class="tabbar-brand" href="/" hx-boost="false">English&nbsp;ST</a>
   {% for label, href, name in items %}
-  {% set active = path == href or (href != "/" and path.startswith(href ~ "/")) %}
+  {% set home_sub = name == "home" and path == "/stamps" %}
+  {% set profile_sub = name == "profile" and (path in ("/friends", "/pets") or path.startswith("/users/")) %}
+  {% set groups_sub = name == "groups" and (path.startswith("/teacher/groups") or path.startswith("/teacher/students") or path.startswith("/tasks") or path == "/ranking") %}
+  {% set active = (path == href) or (href not in ("/", "/teacher") and path.startswith(href ~ "/")) or home_sub or profile_sub or groups_sub %}
   <a class="tabbar-item{% if active %} is-active{% endif %}" href="{{ href }}"{% if active %} aria-current="page"{% endif %}>
     {{ icon(name) }}<span>{{ label }}</span>
     {%- if name == "chat" %}
     <span id="chat-nav-count" class="tabbar-count">{% if unread %}<span class="tabbar-badge" data-chat-unread aria-label="Unread: {{ unread }}">{{ unread if unread < 100 else "99+" }}</span>{% endif %}</span>
-    {%- elif name == "orders" %}
-    <span id="orders-nav-count" class="tabbar-count">{% if pending %}<span class="tabbar-badge" aria-label="New requests: {{ pending }}">{{ pending if pending < 100 else "99+" }}</span>{% endif %}</span>
     {%- endif %}
   </a>
   {% endfor %}

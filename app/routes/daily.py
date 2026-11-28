@@ -68,7 +68,7 @@ def _home_page(request: Request, db: DbSession, user: User, notice: str | None =
         rewards = stamps.rewards_for(db, user.group_id, source.test_id if source and source.source == "test" else None)
     context = {
         "user": user, "status": status, "left": left, "notice": notice, "balances": stamps.balances(db, user.id),
-        "penalties": stamps.recent_penalties(db, user.id),
+        "stamp_notices": stamps.recent_notices(db, user.id),
         "rewards": [r for r in rewards if r.stamp_type.is_active],
         "pet_todo": [p for p in pets.statuses(db, user.id) if not p.done],  # заодно проверяет, не убежал ли кто
         "pets_gone": pets.runaways(db, user.id, moscow_today()),
@@ -158,29 +158,37 @@ def result(attempt_id: Id, request: Request, user: User = Depends(student_only),
     return templates.TemplateResponse(request, "student/result.html", context)
 
 
-def _stamps_page(request: Request, db: DbSession, user: User, got=None, error: str | None = None):
+def stamps_page(
+    request: Request, db: DbSession, user: User, got=None, coins_ok: bool = False, error: str | None = None,
+):
     balances = stamps.balances(db, user.id)
     context = {
         "user": user,
         "balances": balances,
+        "coin_balances": [b for b in balances if b.stamp_type.coin_rate],
+        "exchange_max": stamps.AMOUNT_MAX,
         "have": {b.stamp_type.id: b.amount for b in balances},
         "rules": stamps.exchange_rules(db),
         "collection": stamps.collection(db, user.id),
         "rows": stamps.history(db, user.id, limit=100),
         "describe": stamps.describe,
         "got": got,
+        "coins_ok": coins_ok,
         "error": error,
     }
     return templates.TemplateResponse(request, "student/stamps.html", context, status_code=400 if error else 200)
 
 
 @router.get("/stamps")
-def my_stamps(request: Request, got: int | None = None, user: User = Depends(student_only), db: DbSession = Depends(get_db)):
+def my_stamps(
+    request: Request, got: int | None = None, coins: str = "",
+    user: User = Depends(student_only), db: DbSession = Depends(get_db),
+):
     """got — id начисления после обмена: показать, какая рисовка выпала (только своё)."""
     tx = db.get(StampTransaction, got) if got and 0 < got <= MAX_ID else None
     if tx is not None and (tx.student_id != user.id or tx.amount <= 0):
         tx = None
-    return _stamps_page(request, db, user, got=tx)
+    return stamps_page(request, db, user, got=tx, coins_ok=coins == "1")
 
 
 @router.post("/stamps/exchange")
@@ -194,5 +202,5 @@ def exchange(
     try:
         tx = stamps.exchange(db, user, form_int(rule_id, 1) or 0, form_int(times, 1, stamps.EXCHANGE_TIMES_MAX) or 0)
     except stamps.StampError as exc:
-        return _stamps_page(request, db, user, error=str(exc))
+        return stamps_page(request, db, user, error=str(exc))
     return RedirectResponse(f"/stamps?got={tx.id}", status_code=303)

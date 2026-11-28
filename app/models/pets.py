@@ -4,7 +4,6 @@ from sqlalchemy import CheckConstraint, ForeignKey
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
-from app.models.stamps import StampType
 from app.timeutil import utcnow
 
 BUILT_IN_NAMES = {
@@ -24,7 +23,7 @@ class PetSpecies(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     code: Mapped[str] = mapped_column(unique=True)
     name: Mapped[str]
-    price: Mapped[int]  # в штампиках вида PetConfig.price_type_id
+    price: Mapped[int]  # coins
     sort_order: Mapped[int] = mapped_column(default=0)
     is_active: Mapped[bool] = mapped_column(default=True)
 
@@ -39,13 +38,10 @@ class PetConfig(Base):
     __tablename__ = "pet_config"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    price_type_id: Mapped[int | None] = mapped_column(ForeignKey("stamp_types.id", ondelete="SET NULL"))
-    food_pack_price: Mapped[int] = mapped_column(default=1)  # штампиков за пачку корма
+    food_pack_price: Mapped[int] = mapped_column(default=1)  # coins per pack
     food_pack_size: Mapped[int] = mapped_column(default=10)  # порций в пачке
     food_max: Mapped[int] = mapped_column(default=50)  # больше порций запасти нельзя
     runaway_days: Mapped[int] = mapped_column(default=3)  # столько дней подряд без ухода — и питомец убегает
-
-    price_type: Mapped["StampType | None"] = relationship()
 
 
 class Pet(Base):

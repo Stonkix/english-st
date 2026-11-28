@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}Home — English ST{% endblock %}
+
+{% macro students_word(n) -%}
+{{ n }} {{ "student" if n == 1 else "students" }}
+{%- endmacro %}
+
+{% block content %}
+<section class="page teacher-page">
+  <h1>Hi, {{ user.first_name }}!</h1>
+
+  {% for pet in pets_gone %}
+  <a class="card pet-gone" href="/pets">
+    <img src="{{ pet.species|pet_image }}" alt="" width="48" height="48">
+    <div><strong>{{ pet.name }} ran away!</strong><small>Your pet missed too many days of care.</small></div>
+  </a>
+  {% endfor %}
+  {% if pet_todo %}
+  <a class="card pet-home" href="/pets">
+    <img src="{{ pet_todo[0].pet.species|pet_image }}" alt="" width="56" height="56">
+    <div>
+      <strong>Your pets need care</strong>
+      {% for s in pet_todo %}<small>{{ s.pet.name }}: {% if s.hungry %}feed ({{ s.feedings }} out of 2){% endif %}{% if s.hungry and not s.cleaned %}, {% endif %}{% if not s.cleaned %}clean up{% endif %}{% if s.neglected %} · Days without care: {{ s.neglected }}{% endif %}</small>{% endfor %}
+    </div>
+  </a>
+  {% endif %}
+
+  {% if groups %}
+  <section class="profile-section">
+    <h2>{% if user.role == "admin" %}All groups{% else %}My groups{% endif %}</h2>
+    <ul class="list">
+      {% for g in groups %}
+      <li><a class="list-item" href="/teacher/groups/{{ g.id }}">
+        <span class="list-item-main">
+          <strong>{{ g.name }}</strong>
+          <small>{{ students_word(counts.get(g.id, 0)) }}{% if user.role == "admin" %} · {{ g.teacher.full_name }}{% endif %}</small>
+        </span>
+      </a></li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% else %}
+  <div class="card">
+    <p class="lead">No groups yet. Create a group to start adding students.</p>
+    <a class="btn btn-primary btn-block" href="/teacher/groups">Create a group</a>
+  </div>
+  {% endif %}
+
+  {% if activity %}
+  <section class="card activity-list">
+    <h2>Recent student activity</h2>
+    <ul class="list">
+      {% for item in activity %}
+      <li><a class="list-item activity-item" href="{{ item.href }}">
+        <strong>{{ item.who }}</strong>
+        <small>{{ item.detail }} · {{ item.at|msk }}</small>
+      </a></li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+</section>
+{% endblock %}

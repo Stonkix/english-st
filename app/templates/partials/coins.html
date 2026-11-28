@@ -1,0 +1,3 @@
+{% macro coin_price(amount) -%}
+<span class="stamp-chip coin-chip"><img src="/static/shop/coin.jpg" alt="" width="24" height="24"><strong>{{ amount }}</strong> {{ 'coin' if amount == 1 else 'coins' }}</span>
+{%- endmacro %}
