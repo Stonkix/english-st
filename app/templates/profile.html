@@ -22,6 +22,7 @@
       <noscript><button class="btn btn-secondary" type="submit">Upload photo</button></noscript>
     </form>
     {% endif %}
+    {% if user.role in ("teacher", "admin") %}
     <div class="inline-edit" data-inline-edit>
       <div class="inline-edit-row" data-edit-display{% if name_errors %} hidden{% endif %}>
         <h1>{{ user.first_name }} {{ user.last_name }}</h1>
@@ -46,6 +47,9 @@
       </form>
     </div>
     {% if name_saved %}<div class="alert-success" role="status"><p>Name updated</p></div>{% endif %}
+    {% else %}
+    <h1>{{ user.first_name }} {{ user.last_name }}</h1>
+    {% endif %}
     <p class="muted">Username: <strong>{{ user.login }}</strong></p>
     {% if user.bio %}<p class="profile-bio">{{ user.bio }}</p>{% endif %}
     {% if avatar_lock %}
