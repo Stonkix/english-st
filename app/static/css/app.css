@@ -1453,7 +1453,7 @@ a.stamp-balances:active { background: var(--bg-soft); }
   border-left-color: var(--red);
   background: #fff8f8;
 }
-.toast-link {
+.toast-link, .toast-body {
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -1462,15 +1462,23 @@ a.stamp-balances:active { background: var(--bg-soft); }
   color: var(--text);
   text-decoration: none;
 }
-.toast-link strong { font-size: 16px; font-weight: 800; line-height: 1.3; }
-.toast-link span {
+.toast-link strong, .toast-body strong { font-size: 16px; font-weight: 800; line-height: 1.3; }
+.toast-link span, .toast-body span {
   font-size: 15px;
   color: var(--muted);
   line-height: 1.35;
+}
+.toast-link span {
   overflow: hidden;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
+}
+.toast-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
 }
 .toast-close {
   flex: none;

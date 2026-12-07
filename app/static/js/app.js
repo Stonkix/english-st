@@ -451,11 +451,56 @@ function initLiveNotifications() {
   connect();
 }
 
-// ---------- Web Push в профиле ----------
+// ---------- Web Push: общие функции и настройки в профиле ----------
 function base64UrlToUint8Array(value) {
   const pad = "=".repeat((4 - (value.length % 4)) % 4);
   const raw = atob((value + pad).replace(/-/g, "+").replace(/_/g, "/"));
   return Uint8Array.from(raw, (ch) => ch.charCodeAt(0));
+}
+
+function pushBrowserBlockReason() {
+  const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  const isStandalone = window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+  if (isIos && !isStandalone) {
+    return "On iPhone and iPad, tap Share → Add to Home Screen first to enable background notifications.";
+  }
+  if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
+    return "This browser doesn’t support background push notifications. In-app alerts still work.";
+  }
+  return "";
+}
+
+async function syncPushSubscription(sub) {
+  const json = sub.toJSON();
+  const resp = await fetch("/notifications/subscribe", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ endpoint: json.endpoint, keys: json.keys }),
+  });
+  if (!resp.ok) {
+    const data = await resp.json().catch(() => ({}));
+    throw new Error(data.error || "Could not save notification subscription.");
+  }
+}
+
+async function enablePushOnDevice(vapidKey) {
+  const permission = await Notification.requestPermission();
+  if (permission !== "granted") {
+    return {
+      ok: false,
+      denied: permission === "denied",
+      message: permission === "denied"
+        ? "Notifications are blocked in your browser settings."
+        : "Permission was dismissed. Try again whenever you’re ready.",
+    };
+  }
+  const reg = await navigator.serviceWorker.ready;
+  const sub = await reg.pushManager.subscribe({
+    userVisibleOnly: true,
+    applicationServerKey: base64UrlToUint8Array(vapidKey),
+  });
+  await syncPushSubscription(sub);
+  return { ok: true, denied: false, message: "Background notifications are on for this device." };
 }
 
 function initPushControls(root) {
@@ -468,15 +513,9 @@ function initPushControls(root) {
     const vapidKey = box.dataset.vapidKey || "";
     if (!status || !toggle) return;
 
-    const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent);
-    const isStandalone = window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
-    if (isIos && !isStandalone) {
-      status.textContent = "On iPhone and iPad, tap Share → Add to Home Screen first to enable background notifications.";
-      toggle.disabled = true;
-      return;
-    }
-    if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
-      status.textContent = "This browser doesn’t support background push notifications. In-app alerts still work.";
+    const blockedReason = pushBrowserBlockReason();
+    if (blockedReason) {
+      status.textContent = blockedReason;
       toggle.disabled = true;
       return;
     }
@@ -491,19 +530,6 @@ function initPushControls(root) {
       if (message) status.textContent = message;
     };
 
-    const syncToServer = async (sub) => {
-      const json = sub.toJSON();
-      const resp = await fetch("/notifications/subscribe", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ endpoint: json.endpoint, keys: json.keys }),
-      });
-      if (!resp.ok) {
-        const data = await resp.json().catch(() => ({}));
-        throw new Error(data.error || "Could not save notification subscription.");
-      }
-    };
-
     const refresh = async () => {
       if (Notification.permission === "denied") {
         setSubscribed(false, "Notifications are blocked in your browser settings.");
@@ -514,7 +540,7 @@ function initPushControls(root) {
         const reg = await navigator.serviceWorker.ready;
         const sub = await reg.pushManager.getSubscription();
         if (sub) {
-          await syncToServer(sub);
+          await syncPushSubscription(sub);
           setSubscribed(true, "Background notifications are on for this device.");
         } else {
           setSubscribed(false, "Turn on notifications to get alerts even when the tab is closed.");
@@ -540,20 +566,9 @@ function initPushControls(root) {
           setSubscribed(false, "Notifications turned off on this device.");
           return;
         }
-        const permission = await Notification.requestPermission();
-        if (permission !== "granted") {
-          setSubscribed(false, permission === "denied"
-            ? "Notifications are blocked in your browser settings."
-            : "Permission was dismissed. Try again whenever you’re ready.");
-          if (permission === "denied") toggle.disabled = true;
-          return;
-        }
-        const sub = await reg.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: base64UrlToUint8Array(vapidKey),
-        });
-        await syncToServer(sub);
-        setSubscribed(true, "Background notifications are on for this device.");
+        const result = await enablePushOnDevice(vapidKey);
+        setSubscribed(result.ok, result.message);
+        if (result.denied) toggle.disabled = true;
       } catch (err) {
         setSubscribed(false, err.message || "Could not enable notifications on this device.");
       }
@@ -578,6 +593,100 @@ function initPushControls(root) {
   });
 }
 
+// ---------- Приглашение включить уведомления при входе ----------
+function initPushPrompt() {
+  const stack = document.getElementById("toast-stack");
+  const vapidKey = stack?.dataset.vapidKey || "";
+  if (!stack || !vapidKey) return;
+  if (location.pathname === "/profile" || location.pathname.startsWith("/daily/play")) return;
+  if (pushBrowserBlockReason() || Notification.permission === "denied") return;
+
+  const DISMISS_KEY = "englishst:push-prompt-dismissed";
+  const DISMISS_MS = 7 * 24 * 60 * 60 * 1000;
+  try {
+    const dismissedAt = Number(localStorage.getItem(DISMISS_KEY) || "0");
+    if (dismissedAt && Date.now() - dismissedAt < DISMISS_MS) return;
+  } catch {
+    // Без localStorage всё равно покажем один раз в рамках страницы
+  }
+
+  const rememberDismiss = () => {
+    try {
+      localStorage.setItem(DISMISS_KEY, String(Date.now()));
+    } catch {}
+  };
+
+  navigator.serviceWorker.ready.then(async (reg) => {
+    const existing = await reg.pushManager.getSubscription();
+    if (existing) return;
+    if (stack.querySelector("[data-push-prompt]")) return;
+
+    const card = document.createElement("div");
+    card.className = "toast-card toast-prompt";
+    card.dataset.pushPrompt = "1";
+    card.setAttribute("role", "dialog");
+    card.setAttribute("aria-label", "Turn on notifications");
+
+    const bodyWrap = document.createElement("div");
+    bodyWrap.className = "toast-body";
+    const title = document.createElement("strong");
+    title.textContent = "Turn on notifications?";
+    const desc = document.createElement("span");
+    desc.textContent = "Get alerts for new messages and pet care reminders.";
+    const actions = document.createElement("div");
+    actions.className = "toast-actions";
+
+    const enableBtn = document.createElement("button");
+    enableBtn.type = "button";
+    enableBtn.className = "btn btn-primary btn-sm";
+    enableBtn.textContent = "Turn on";
+
+    const laterBtn = document.createElement("button");
+    laterBtn.type = "button";
+    laterBtn.className = "btn btn-secondary btn-sm";
+    laterBtn.textContent = "Not now";
+
+    const closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.className = "toast-close";
+    closeBtn.setAttribute("aria-label", "Dismiss notification prompt");
+    closeBtn.textContent = "×";
+
+    const dismiss = () => {
+      rememberDismiss();
+      card.remove();
+    };
+    laterBtn.addEventListener("click", dismiss);
+    closeBtn.addEventListener("click", dismiss);
+
+    enableBtn.addEventListener("click", async () => {
+      enableBtn.disabled = true;
+      laterBtn.disabled = true;
+      try {
+        const result = await enablePushOnDevice(vapidKey);
+        desc.textContent = result.message;
+        if (result.ok) {
+          actions.remove();
+          setTimeout(() => card.remove(), 2500);
+        } else {
+          enableBtn.disabled = result.denied;
+          laterBtn.disabled = false;
+          if (result.denied) rememberDismiss();
+        }
+      } catch (err) {
+        desc.textContent = err.message || "Could not enable notifications on this device.";
+        enableBtn.disabled = false;
+        laterBtn.disabled = false;
+      }
+    });
+
+    actions.append(enableBtn, laterBtn);
+    bodyWrap.append(title, desc, actions);
+    card.append(bodyWrap, closeBtn);
+    stack.append(card);
+  }).catch(() => {});
+}
+
 // ---------- PWA: service worker кэширует только статику (см. static/js/sw.js) ----------
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
@@ -591,4 +700,5 @@ initLoginSuggest();
 initPetCarousels(document);
 initInlineEdit(document);
 initPushControls(document);
+initPushPrompt();
 initLiveNotifications();

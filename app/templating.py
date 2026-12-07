@@ -5,6 +5,7 @@ from fastapi.templating import Jinja2Templates
 from app.auth.passwords import RULE_TEXT
 from app.config import BASE_DIR, settings
 from app.pets import image_url as pet_image
+from app.push import public_key as push_public_key
 from app.stamps import icon_url, tint, tx_picture, variant_url
 from app.timeutil import moscow_str
 
@@ -25,5 +26,6 @@ templates.env.filters["pet_image"] = pet_image
 templates.env.globals.update(
     settings=settings,
     password_rules=RULE_TEXT,  # для partials/password_rules.html
+    push_public_key=push_public_key,
     static_v=int(time.time()),  # сброс кэша статики при каждом рестарте
 )

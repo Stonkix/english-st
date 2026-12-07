@@ -21,7 +21,7 @@
 <body{% if user %} class="has-nav{% block body_class %}{% endblock %}"{% endif %}>
   {% if user %}{% include "partials/nav.html" %}{% endif %}
   {% if user %}<p id="tab-navigation-status" class="tab-navigation-status alert-error" role="status"></p>{% endif %}
-  {% if user and not user.must_change_password %}<div id="toast-stack" class="toast-stack" aria-live="polite" aria-atomic="false"></div>{% endif %}
+  {% if user and not user.must_change_password %}<div id="toast-stack" class="toast-stack" aria-live="polite" aria-atomic="false" data-vapid-key="{{ push_public_key() }}"></div>{% endif %}
   <main id="main" tabindex="-1">
     {% block content %}{% endblock %}
   </main>

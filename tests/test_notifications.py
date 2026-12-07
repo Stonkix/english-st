@@ -138,6 +138,11 @@ def test_profile_notification_preferences(client, db, vapid_enabled):
     assert f'data-vapid-key="{public}"' in r.text
     assert 'name="messages"' in r.text and 'name="pet_care"' in r.text
 
+    # На главной странице также передаётся data-vapid-key в #toast-stack для всплывающего предложения включить push
+    home = client.get("/")
+    assert home.status_code == 200
+    assert f'id="toast-stack"' in home.text and f'data-vapid-key="{public}"' in home.text
+
     r = client.post("/profile/notifications", data={"messages": "1"}, follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"] == "/profile?notifications=saved#notifications"
     db.refresh(user)

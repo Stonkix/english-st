@@ -34,7 +34,6 @@ def _page(request: Request, user: User, status: int = 200, db: DbSession | None 
         context.setdefault("friends_list", friends(db, user, groups))
         context.setdefault("has_group", bool(groups))
     context.setdefault("push_enabled", push.enabled())
-    context.setdefault("push_public_key", push.public_key())
     return templates.TemplateResponse(request, "profile.html", {"user": user, "avatar_lock": lock, **context}, status_code=status)
 
 

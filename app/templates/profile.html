@@ -151,7 +151,7 @@
       <summary class="btn btn-secondary btn-block profile-password-toggle">Notifications</summary>
       <div class="card notifications-card">
         {% if push_enabled %}
-        <div class="push-device-box" data-push-box data-vapid-key="{{ push_public_key }}">
+        <div class="push-device-box" data-push-box data-vapid-key="{{ push_public_key() }}">
           <p class="muted" data-push-status>Checking notification status on this device…</p>
           <div class="push-device-actions">
             <button class="btn btn-primary btn-sm" type="button" data-push-toggle disabled>Enable on this device</button>
