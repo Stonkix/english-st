@@ -19,6 +19,8 @@ class Connection:
         self.user_id = user_id
         self.loop = asyncio.get_running_loop()
         self.queue: asyncio.Queue[dict | None] = asyncio.Queue(maxsize=QUEUE_LIMIT)
+        # Видна ли вкладка (сообщает браузер): пока видна, уведомления показывает сам сайт, push не нужен
+        self.visible = False
 
     def push(self, payload: dict | None) -> None:
         """Только в потоке цикла событий подключения."""
@@ -68,6 +70,11 @@ class Hub:
 
     def send_one(self, conn: Connection, payload: dict) -> None:
         conn.loop.call_soon_threadsafe(conn.push, payload)
+
+    def watching(self) -> set[int]:
+        """Кто сейчас смотрит на открытый сайт хотя бы в одной вкладке."""
+        with self._lock:
+            return {uid for uid, conns in self._connections.items() if any(c.visible for c in conns)}
 
 
 hub = Hub()

@@ -111,6 +111,7 @@ if (tabNavigation) {
     initPasswordRules(main);
     initPetCarousels(main);
     initInlineEdit(main);
+    initPushControls(main);
     main.focus({ preventScroll: true });
   });
 }
@@ -324,6 +325,259 @@ if (window.matchMedia("(max-width: 759px)").matches) {
   });
 }
 
+// ---------- Всплывающие уведомления на открытом сайте ----------
+function showToast({ title, body = "", url = "/", tag = "", urgent = false }) {
+  const stack = document.getElementById("toast-stack");
+  if (!stack) return;
+  if (tag) {
+    stack.querySelectorAll(`[data-toast-tag="${CSS.escape(tag)}"]`).forEach((old) => old.remove());
+  }
+  const card = document.createElement("div");
+  card.className = urgent ? "toast-card is-urgent" : "toast-card";
+  card.setAttribute("role", urgent ? "alert" : "status");
+  if (tag) card.dataset.toastTag = tag;
+
+  const link = document.createElement("a");
+  link.className = "toast-link";
+  link.href = typeof url === "string" && url.startsWith("/") ? url : "/";
+  const strong = document.createElement("strong");
+  strong.textContent = title || "English ST";
+  link.append(strong);
+  if (body) {
+    const text = document.createElement("span");
+    text.textContent = body;
+    link.append(text);
+  }
+
+  const close = document.createElement("button");
+  close.type = "button";
+  close.className = "toast-close";
+  close.setAttribute("aria-label", "Dismiss notification");
+  close.textContent = "×";
+  close.addEventListener("click", () => card.remove());
+
+  card.append(link, close);
+  stack.append(card);
+
+  const lifetime = urgent ? 10000 : 7000;
+  let timer = setTimeout(() => card.remove(), lifetime);
+  card.addEventListener("mouseenter", () => clearTimeout(timer));
+  card.addEventListener("mouseleave", () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => card.remove(), 3500);
+  });
+}
+
+function bumpChatUnread() {
+  const slot = document.getElementById("chat-nav-count");
+  if (!slot) return;
+  let badge = slot.querySelector("[data-chat-unread]");
+  const current = badge ? Number(badge.dataset.count || badge.textContent.replace("+", "")) || 0 : 0;
+  const next = current + 1;
+  if (!badge) {
+    badge = document.createElement("span");
+    badge.className = "tabbar-badge";
+    badge.dataset.chatUnread = "";
+    slot.append(badge);
+  }
+  badge.dataset.count = String(next);
+  badge.textContent = next < 100 ? String(next) : "99+";
+  badge.setAttribute("aria-label", `Unread: ${next}`);
+}
+
+function showMessageToast(msg) {
+  const m = msg?.message;
+  if (!m) return;
+  const body = { image: "Photo", sticker: "Sticker" }[m.kind] ?? m.text ?? "";
+  const isGroup = msg.room?.kind === "group";
+  const authorFirst = (m.author?.name || "").split(" ")[0] || "Message";
+  const title = isGroup ? (msg.room.title || "Group chat") : (m.author?.name || "New message");
+  const text = isGroup ? `${authorFirst}: ${body}` : body;
+  showToast({ title, body: text, url: `/chat/${m.room_id}`, tag: `room-${m.room_id}` });
+}
+
+window.estNotify = showToast;
+window.estBumpChatUnread = bumpChatUnread;
+window.estShowMessageToast = showMessageToast;
+
+// ---------- Глобальный WebSocket вне комнаты чата ----------
+function initLiveNotifications() {
+  if (!document.getElementById("toast-stack") || document.getElementById("chat-data")) return;
+  let socket = null;
+  let retry = 0;
+
+  const sendPresence = () => {
+    if (socket?.readyState === WebSocket.OPEN) {
+      socket.send(JSON.stringify({ type: "presence", visible: document.visibilityState === "visible" }));
+    }
+  };
+
+  const connect = () => {
+    const proto = location.protocol === "https:" ? "wss" : "ws";
+    socket = new WebSocket(`${proto}://${location.host}/ws/chat`);
+    socket.addEventListener("open", () => {
+      retry = 0;
+      sendPresence();
+    });
+    socket.addEventListener("message", (event) => {
+      let msg;
+      try {
+        msg = JSON.parse(event.data);
+      } catch {
+        return;
+      }
+      if (msg.type === "message" && msg.notify) {
+        showMessageToast(msg);
+        bumpChatUnread();
+      } else if (msg.type === "pet_reminder") {
+        showToast({
+          title: msg.title,
+          body: msg.body,
+          url: msg.url || "/pets",
+          tag: msg.tag || "pets",
+          urgent: !!msg.urgent,
+        });
+      }
+    });
+    socket.addEventListener("close", (event) => {
+      if (event.code === 1008) return; // сессия завершена
+      const delay = Math.min(30000, 1000 * 2 ** retry) * (0.75 + Math.random() / 2);
+      retry += 1;
+      setTimeout(connect, delay);
+    });
+  };
+
+  document.addEventListener("visibilitychange", sendPresence);
+  connect();
+}
+
+// ---------- Web Push в профиле ----------
+function base64UrlToUint8Array(value) {
+  const pad = "=".repeat((4 - (value.length % 4)) % 4);
+  const raw = atob((value + pad).replace(/-/g, "+").replace(/_/g, "/"));
+  return Uint8Array.from(raw, (ch) => ch.charCodeAt(0));
+}
+
+function initPushControls(root) {
+  root.querySelectorAll("[data-push-box]").forEach((box) => {
+    if (box.dataset.pushReady) return;
+    box.dataset.pushReady = "1";
+    const status = box.querySelector("[data-push-status]");
+    const toggle = box.querySelector("[data-push-toggle]");
+    const testBtn = box.querySelector("[data-push-test]");
+    const vapidKey = box.dataset.vapidKey || "";
+    if (!status || !toggle) return;
+
+    const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent);
+    const isStandalone = window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+    if (isIos && !isStandalone) {
+      status.textContent = "On iPhone and iPad, tap Share → Add to Home Screen first to enable background notifications.";
+      toggle.disabled = true;
+      return;
+    }
+    if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
+      status.textContent = "This browser doesn’t support background push notifications. In-app alerts still work.";
+      toggle.disabled = true;
+      return;
+    }
+
+    const setSubscribed = (active, message) => {
+      toggle.dataset.subscribed = active ? "1" : "";
+      toggle.textContent = active ? "Disable on this device" : "Enable on this device";
+      toggle.classList.toggle("btn-secondary", active);
+      toggle.classList.toggle("btn-primary", !active);
+      toggle.disabled = false;
+      if (testBtn) testBtn.hidden = !active;
+      if (message) status.textContent = message;
+    };
+
+    const syncToServer = async (sub) => {
+      const json = sub.toJSON();
+      const resp = await fetch("/notifications/subscribe", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ endpoint: json.endpoint, keys: json.keys }),
+      });
+      if (!resp.ok) {
+        const data = await resp.json().catch(() => ({}));
+        throw new Error(data.error || "Could not save notification subscription.");
+      }
+    };
+
+    const refresh = async () => {
+      if (Notification.permission === "denied") {
+        setSubscribed(false, "Notifications are blocked in your browser settings.");
+        toggle.disabled = true;
+        return;
+      }
+      try {
+        const reg = await navigator.serviceWorker.ready;
+        const sub = await reg.pushManager.getSubscription();
+        if (sub) {
+          await syncToServer(sub);
+          setSubscribed(true, "Background notifications are on for this device.");
+        } else {
+          setSubscribed(false, "Turn on notifications to get alerts even when the tab is closed.");
+        }
+      } catch (err) {
+        setSubscribed(false, err.message || "Could not check notification status.");
+      }
+    };
+
+    toggle.addEventListener("click", async () => {
+      toggle.disabled = true;
+      try {
+        const reg = await navigator.serviceWorker.ready;
+        const existing = await reg.pushManager.getSubscription();
+        if (existing) {
+          const endpoint = existing.endpoint;
+          await existing.unsubscribe();
+          await fetch("/notifications/unsubscribe", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ endpoint }),
+          });
+          setSubscribed(false, "Notifications turned off on this device.");
+          return;
+        }
+        const permission = await Notification.requestPermission();
+        if (permission !== "granted") {
+          setSubscribed(false, permission === "denied"
+            ? "Notifications are blocked in your browser settings."
+            : "Permission was dismissed. Try again whenever you’re ready.");
+          if (permission === "denied") toggle.disabled = true;
+          return;
+        }
+        const sub = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: base64UrlToUint8Array(vapidKey),
+        });
+        await syncToServer(sub);
+        setSubscribed(true, "Background notifications are on for this device.");
+      } catch (err) {
+        setSubscribed(false, err.message || "Could not enable notifications on this device.");
+      }
+    });
+
+    testBtn?.addEventListener("click", async () => {
+      testBtn.disabled = true;
+      try {
+        const resp = await fetch("/notifications/test", { method: "POST" });
+        const data = await resp.json().catch(() => ({}));
+        status.textContent = resp.ok
+          ? "Test notification sent. Check your browser alerts."
+          : (data.error || "Could not send a test notification.");
+      } catch {
+        status.textContent = "Could not send a test notification.";
+      } finally {
+        testBtn.disabled = false;
+      }
+    });
+
+    refresh();
+  });
+}
+
 // ---------- PWA: service worker кэширует только статику (см. static/js/sw.js) ----------
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
@@ -336,3 +590,5 @@ initPasswordRules(document);
 initLoginSuggest();
 initPetCarousels(document);
 initInlineEdit(document);
+initPushControls(document);
+initLiveNotifications();

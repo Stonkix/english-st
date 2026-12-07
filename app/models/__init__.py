@@ -10,6 +10,7 @@ from app.models.chat import (
     ReplacementWord,
 )
 from app.models.pets import Pet, PetCare, PetConfig, PetFood, PetSpecies
+from app.models.notifications import PetReminder, PushSubscription
 from app.models.security import LoginAttempt, Session
 # Group shop models (ShopItem, Order) were removed in migration 0020.
 from app.models.stamps import ConversionRule, DailyReward, StampTransaction, StampType, StampVariant
@@ -53,8 +54,10 @@ __all__ = [
     "PetCare",
     "PetConfig",
     "PetFood",
+    "PetReminder",
     "PetSpecies",
     "Pool",
+    "PushSubscription",
     "Question",
     "ReplacementWord",
     "Session",

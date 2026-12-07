@@ -8,6 +8,7 @@ os.environ.update(
     DATABASE_URL=f"sqlite:///{_tmp}/test.db",
     MEDIA_DIR=f"{_tmp}/media",
     BASE_URL="http://testserver",
+    PET_REMINDERS="false",
 )
 
 import pytest  # noqa: E402

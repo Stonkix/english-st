@@ -1,6 +1,6 @@
 from datetime import date, datetime
 
-from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, text
+from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, text, true
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
@@ -34,6 +34,8 @@ class User(Base):
     must_change_password: Mapped[bool] = mapped_column(default=False)
     is_active: Mapped[bool] = mapped_column(default=True)
     bio: Mapped[str] = mapped_column(default="", server_default=text("''"))
+    notify_messages: Mapped[bool] = mapped_column(default=True, server_default=true())
+    notify_pets: Mapped[bool] = mapped_column(default=True, server_default=true())
     coin_balance: Mapped[int] = mapped_column(BigInteger, default=0, server_default=text("0"))
     current_streak: Mapped[int] = mapped_column(default=0)
     best_streak: Mapped[int] = mapped_column(default=0)

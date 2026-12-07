@@ -10,3 +10,4 @@ pillow-heif>=0.18
 itsdangerous>=2.2
 pydantic-settings>=2.4
 tzdata
+pywebpush>=2.0

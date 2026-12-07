@@ -1,3 +1,5 @@
+import asyncio
+from contextlib import asynccontextmanager
 import logging
 from types import SimpleNamespace
 
@@ -8,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from app import models  # noqa: F401 — регистрирует таблицы в metadata
+from app import models, notifications  # noqa: F401 — models регистрирует таблицы в metadata
 from app.admin import setup_admin
 from app.auth.deps import LoginRequired, PasswordChangeRequired, get_current_user
 from app.auth.sessions import COOKIE_NAME, set_session_cookie
@@ -22,6 +24,8 @@ from app.routes.daily import JSON_PATHS
 from app.routes.daily import router as daily_router
 from app.routes.local_preview import router as local_preview_router
 from app.routes.media import router as media_router
+from app.routes.notifications import is_json_path as is_notifications_json_path
+from app.routes.notifications import router as notifications_router
 from app.routes.pets import router as pets_router
 from app.routes.profile import router as profile_router
 from app.routes.ranking import router as ranking_router
@@ -46,7 +50,21 @@ def check_production_secrets(s: Settings) -> None:
 check_production_secrets(settings)
 logging.info("English ST: DEBUG=%s, BASE_URL=%s, база %s", settings.debug, settings.base_url, settings.database_url)
 
-app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    task = asyncio.create_task(notifications.reminder_loop()) if settings.pet_reminders else None
+    try:
+        yield
+    finally:
+        if task is not None:
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+
+
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 
 # В проде /static отдаёт nginx, mount работает для локальной разработки
 app.mount("/static", StaticFiles(directory=BASE_DIR / "app" / "static"), name="static")
@@ -115,9 +133,13 @@ def _error_page_user(request: Request):
         return None
 
 
+def _is_json_path(path: str) -> bool:
+    return path in JSON_PATHS or is_chat_json_path(path) or is_notifications_json_path(path)
+
+
 @app.exception_handler(StarletteHTTPException)
 async def http_error(request: Request, exc: StarletteHTTPException):
-    if request.url.path in JSON_PATHS or is_chat_json_path(request.url.path):  # плеер и чат ждут JSON
+    if _is_json_path(request.url.path):  # плеер, чат и уведомления ждут JSON
         return JSONResponse({"error": "Something went wrong"}, status_code=exc.status_code, headers=exc.headers)
     user = await run_in_threadpool(_error_page_user, request)  # обращение к БД не блокирует цикл событий
     if exc.status_code == 404:
@@ -131,7 +153,7 @@ async def http_error(request: Request, exc: StarletteHTTPException):
 @app.exception_handler(RequestValidationError)
 async def validation_error(request: Request, exc: RequestValidationError):
     """Ошибка в адресе (не число, ноль, огромный id) — такой страницы нет; ошибка в форме — 400. Без сырого JSON."""
-    if request.url.path in JSON_PATHS or is_chat_json_path(request.url.path):  # короткий JSON без подробностей
+    if _is_json_path(request.url.path):  # короткий JSON без подробностей
         return JSONResponse({"error": "Invalid request"}, status_code=422)
     user = await run_in_threadpool(_error_page_user, request)
     if any(err.get("loc") and err["loc"][0] == "path" for err in exc.errors()):
@@ -152,6 +174,7 @@ app.include_router(chat_router)
 app.include_router(profile_router)
 app.include_router(ranking_router)
 app.include_router(media_router)
+app.include_router(notifications_router)
 app.include_router(teacher_router)
 app.include_router(tasks_router)
 app.include_router(school_router)

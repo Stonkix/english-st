@@ -230,6 +230,11 @@ def statuses(db: DbSession, student_id: int, today: date | None = None) -> list[
     """Живые питомцы и уход за сегодня. Сначала проверяет, не убежал ли кто."""
     day = today or moscow_today()
     check_runaways(db, student_id, day)
+    return care_statuses(db, student_id, day)
+
+
+def care_statuses(db: DbSession, student_id: int, day: date) -> list[PetStatus]:
+    """Уход за день без проверки побега: ничего не меняет в базе (напоминания считают в фоне)."""
     limit = config(db).runaway_days
     result = []
     for pet in living_pets(db, student_id):

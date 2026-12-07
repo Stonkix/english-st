@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Uplo
 from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session as DbSession
 
-from app import pets, stamps
+from app import pets, push, stamps
 from app.accounts import bio_errors, clean_bio, name_errors
 from app.auth.deps import require_role, require_user
 from app.auth.passwords import check_password, hash_password, new_password_errors
@@ -33,12 +33,20 @@ def _page(request: Request, user: User, status: int = 200, db: DbSession | None 
         context.setdefault("pet_statuses", pets.statuses(db, user.id))
         context.setdefault("friends_list", friends(db, user, groups))
         context.setdefault("has_group", bool(groups))
+    context.setdefault("push_enabled", push.enabled())
+    context.setdefault("push_public_key", push.public_key())
     return templates.TemplateResponse(request, "profile.html", {"user": user, "avatar_lock": lock, **context}, status_code=status)
 
 
 @router.get("/profile")
-def profile(request: Request, name: str = "", bio: str = "", user: User = Depends(require_user), db: DbSession = Depends(get_db)):
-    return _page(request, user, db=db, name_saved=name == "saved", bio_saved=bio == "saved")
+def profile(
+    request: Request, name: str = "", bio: str = "", notifications: str = "",
+    user: User = Depends(require_user), db: DbSession = Depends(get_db),
+):
+    return _page(
+        request, user, db=db,
+        name_saved=name == "saved", bio_saved=bio == "saved", notifications_saved=notifications == "saved",
+    )
 
 
 @router.get("/users/{user_id}")

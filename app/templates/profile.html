@@ -144,6 +144,37 @@
   <section class="profile-settings" aria-labelledby="settings-heading">
     <h2 id="settings-heading">Settings</h2>
 
+    {% if notifications_saved %}
+    <div class="alert-success" role="status"><p>Notification preferences saved</p></div>
+    {% endif %}
+    <details id="notifications" class="profile-password"{% if notifications_saved %} open{% endif %}>
+      <summary class="btn btn-secondary btn-block profile-password-toggle">Notifications</summary>
+      <div class="card notifications-card">
+        {% if push_enabled %}
+        <div class="push-device-box" data-push-box data-vapid-key="{{ push_public_key }}">
+          <p class="muted" data-push-status>Checking notification status on this device…</p>
+          <div class="push-device-actions">
+            <button class="btn btn-primary btn-sm" type="button" data-push-toggle disabled>Enable on this device</button>
+            <button class="btn btn-secondary btn-sm" type="button" data-push-test hidden>Send test</button>
+          </div>
+        </div>
+        {% else %}
+        <p class="muted">Background push notifications aren’t configured on this server yet. In-app alerts still work while the site is open.</p>
+        {% endif %}
+        <form method="post" action="/profile/notifications" class="notifications-prefs-form" data-once>
+          <label class="check">
+            <input type="checkbox" name="messages" value="1"{% if user.notify_messages %} checked{% endif %}>
+            <span>New chat messages</span>
+          </label>
+          <label class="check">
+            <input type="checkbox" name="pet_care" value="1"{% if user.notify_pets %} checked{% endif %}>
+            <span>Pet care reminders</span>
+          </label>
+          <button class="btn btn-primary btn-block" type="submit">Save notification settings</button>
+        </form>
+      </div>
+    </details>
+
     {% if password_ok %}
     <div class="alert-success" role="status"><p>Password changed</p></div>
     {% endif %}

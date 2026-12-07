@@ -38,3 +38,49 @@ self.addEventListener("fetch", (event) => {
   }
   event.respondWith(cacheFirst(event.request));
 });
+
+// ---------- Web Push: уведомления о сообщениях и питомцах ----------
+self.addEventListener("push", (event) => {
+  let payload = {};
+  if (event.data) {
+    try {
+      payload = event.data.json();
+    } catch {
+      payload = { body: event.data.text() };
+    }
+  }
+  const title = typeof payload.title === "string" && payload.title ? payload.title : "English ST";
+  const body = typeof payload.body === "string" ? payload.body : "";
+  const url = typeof payload.url === "string" && payload.url.startsWith("/") ? payload.url : "/";
+  const tag = typeof payload.tag === "string" && payload.tag ? payload.tag : "english-st";
+  event.waitUntil(
+    self.registration.showNotification(title, {
+      body,
+      tag,
+      renotify: true,
+      icon: "/static/img/icon-192.png",
+      badge: "/static/img/icon-192.png",
+      data: { url },
+    }),
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const raw = event.notification.data?.url;
+  const target = new URL(typeof raw === "string" && raw.startsWith("/") ? raw : "/", self.location.origin).href;
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((windows) => {
+      for (const client of windows) {
+        if (!client.url.startsWith(self.location.origin)) continue;
+        if ("focus" in client) {
+          return client.focus().then((focused) => {
+            if (focused && focused.url !== target && "navigate" in focused) return focused.navigate(target);
+            return focused;
+          });
+        }
+      }
+      return self.clients.openWindow(target);
+    }),
+  );
+});

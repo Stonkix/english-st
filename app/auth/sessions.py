@@ -25,6 +25,11 @@ def _hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
+def token_hash(token: str) -> str:
+    """Ключ сессии в БД по токену из cookie (к нему привязаны push-подписки)."""
+    return _hash(token)
+
+
 def create_session(db: DbSession, user: User, ip: str, user_agent: str, now: datetime | None = None) -> str:
     """Создаёт сессию и возвращает сырой токен (в БД его нет)."""
     now = now or utcnow()

@@ -116,6 +116,16 @@ def _unlock(args: argparse.Namespace) -> int:
     return 0
 
 
+def _vapid_keys(_args: argparse.Namespace) -> int:
+    from app import push
+
+    public, private = push.generate_keys()
+    print("# Добавьте эти строки в .env на сервере и перезапустите приложение:")
+    print(f"VAPID_PUBLIC_KEY={public}")
+    print(f"VAPID_PRIVATE_KEY={private}")
+    return 0
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m app.cli", description="Служебные команды сайта.")
     commands = parser.add_subparsers(dest="command", required=True, metavar="команда")
@@ -132,10 +142,17 @@ def _build_parser() -> argparse.ArgumentParser:
     target = unlock.add_mutually_exclusive_group(required=True)
     target.add_argument("--login", help="снять блокировку этого логина")
     target.add_argument("--all", action="store_true", help="снять все блокировки")
+
+    commands.add_parser("vapid-keys", help="сгенерировать пару ключей VAPID для браузерных push-уведомлений")
     return parser
 
 
-_HANDLERS = {"create-admin": _create_admin, "reset-password": _reset_password, "unlock": _unlock}
+_HANDLERS = {
+    "create-admin": _create_admin,
+    "reset-password": _reset_password,
+    "unlock": _unlock,
+    "vapid-keys": _vapid_keys,
+}
 
 
 def main(argv: Sequence[str]) -> int:

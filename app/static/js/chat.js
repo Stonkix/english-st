@@ -426,6 +426,12 @@
     badge.setAttribute("aria-label", `Unread: ${count}`);
   }
 
+  function sendPresence() {
+    if (socket?.readyState === WebSocket.OPEN) {
+      socket.send(JSON.stringify({ type: "presence", visible: document.visibilityState === "visible" }));
+    }
+  }
+
   function connect() {
     const proto = location.protocol === "https:" ? "wss" : "ws";
     socket = new WebSocket(`${proto}://${location.host}/ws/chat`);
@@ -433,6 +439,7 @@
       retry = 0;
       statusBox.hidden = true;
       sendBtn.disabled = !input.value.trim();
+      sendPresence();
       catchUp().catch(() => {});
       refreshReactions().catch(() => {});
       refreshRoomList().catch(() => {});
@@ -446,12 +453,26 @@
       }
       if (msg.type === "message") {
         updateRoomPreview(msg.message);
-        if (msg.message.room_id !== ROOM) return;
+        if (msg.message.room_id !== ROOM) {
+          if (msg.notify) {
+            window.estShowMessageToast?.(msg);
+            window.estBumpChatUnread?.();
+          }
+          return;
+        }
         if (msg.message.author.id === data.me) acknowledge(msg.client_id);
         const stick = nearBottom() || msg.message.author.id === data.me;
         append(msg.message);
         if (stick) scrollToBottom();
         sendRead();
+      } else if (msg.type === "pet_reminder") {
+        window.estNotify?.({
+          title: msg.title,
+          body: msg.body,
+          url: msg.url || "/pets",
+          tag: msg.tag || "pets",
+          urgent: !!msg.urgent,
+        });
       } else if (msg.type === "ack" && msg.room_id === ROOM) {
         acknowledge(msg.client_id);
         catchUp().catch(() => {});
@@ -876,7 +897,10 @@
     loadOlder().catch(() => {});
   });
 
-  document.addEventListener("visibilitychange", sendRead);
+  document.addEventListener("visibilitychange", () => {
+    sendPresence();
+    sendRead();
+  });
 
   // ---------- старт ----------
   data.messages.forEach((m) => append(m));

@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session as DbSession
 from starlette.concurrency import run_in_threadpool
 from starlette.websockets import WebSocketState
 
-from app import chat, stamps
+from app import chat, notifications, stamps
 from app.auth.deps import require_user
 from app.auth.sessions import COOKIE_NAME, get_session_user
 from app.chat_hub import Connection, hub
@@ -95,13 +95,23 @@ def _broadcast(db: DbSession, room: ChatRoom, make) -> None:
 
 
 def _broadcast_message(db: DbSession, room: ChatRoom, message: ChatMessage, client_id: str | None = None) -> None:
-    def make(moderator: bool) -> dict:
-        event = {"type": "message", "message": chat.serialize(message, moderator)}
+    """Событие всем участникам; notify — показать ли всплывающее окно. Тем, кто не на сайте, — Web Push."""
+    recipients = notifications.message_recipients(db, room, message)
+    info = notifications.room_info(db, room)
+    variants = {}
+    for moderator in (False, True):
+        event = {"type": "message", "message": chat.serialize(message, moderator), "room": info}
         if client_id:
             event["client_id"] = client_id
-        return event
-
-    _broadcast(db, room, make)
+        variants[moderator] = event
+    hub.send({
+        uid: {**variants[moderator], "notify": uid in recipients}
+        for uid, moderator in chat.participants(db, room).items()
+    })
+    try:
+        notifications.notify_message(db, room, message, recipients, info["title"])
+    except Exception:  # noqa: BLE001 — сообщение уже сохранено, сбой push не должен его отменять
+        logging.exception("Чат: не удалось отправить push-уведомление")
 
 
 # ---------- счётчик в меню ----------
@@ -396,6 +406,8 @@ async def _handle(conn: Connection, token: str | None, raw: str) -> None:
         await run_in_threadpool(_ws_read, token, room_id, data["message_id"])
     elif kind == "ping":
         hub.send_one(conn, {"type": "pong"})
+    elif kind == "presence" and isinstance(data.get("visible"), bool):
+        conn.visible = data["visible"]
 
 
 @router.websocket("/ws/chat")
