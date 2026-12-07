@@ -69,6 +69,16 @@ class ChatReadMark(Base):
     last_read_message_id: Mapped[int] = mapped_column(default=0)
 
 
+class ChatPin(Base):
+    """Закреплённые пользователем комнаты в списке чатов."""
+
+    __tablename__ = "chat_pins"
+
+    room_id: Mapped[int] = mapped_column(ForeignKey("chat_rooms.id", ondelete="CASCADE"), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True)
+    pinned_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
 class ChatReaction(Base):
     """Одна реакция на сообщение от каждого пользователя."""
 

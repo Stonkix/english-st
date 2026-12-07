@@ -140,6 +140,7 @@ def _room_items(db: DbSession, user: User) -> list[dict]:
     rooms = chat.rooms_for(db, user)
     last = chat.last_messages(db, [room.id for room in rooms])
     unread = chat.unread_counts(db, user, list(last))
+    pinned = chat.pinned_room_ids(db, user.id, list(last))
     items = []
     for room in rooms:
         message = last.get(room.id)
@@ -153,8 +154,9 @@ def _room_items(db: DbSession, user: User) -> list[dict]:
             "time": chat.serialize(message, False)["time"],
             "unread": unread.get(room.id, 0),
             "last_id": message.id,
+            "pinned": room.id in pinned,
         })
-    items.sort(key=lambda item: -item["last_id"])
+    items.sort(key=lambda item: (not item["pinned"], -item["last_id"]))
     return items
 
 
@@ -198,6 +200,28 @@ def sidebar(request: Request, current: Annotated[int, Query(ge=1, le=MAX_ID)],
     return templates.TemplateResponse(request, "partials/chat_rooms.html", {
         "user": user, "room": room, "items": _room_items(db, user),
     }, headers={"Cache-Control": "private, no-store"})
+
+
+@router.post("/chat/{room_id}/pin")
+def toggle_pin(
+    room_id: Id,
+    request: Request,
+    current: Annotated[int | None, Form(ge=1, le=MAX_ID)] = None,
+    user: User = Depends(require_user),
+    db: DbSession = Depends(get_db),
+):
+    room = _room_or_404(db, user, room_id)
+    chat.toggle_pin(db, user.id, room.id)
+    active = None
+    if current is not None:
+        candidate = db.get(ChatRoom, current)
+        if candidate is not None and chat.can_access(db, user, candidate):
+            active = candidate
+    if request.headers.get("hx-request") == "true":
+        return templates.TemplateResponse(request, "partials/chat_rooms.html", {
+            "user": user, "room": active, "items": _room_items(db, user),
+        }, headers={"Cache-Control": "private, no-store"})
+    return RedirectResponse(f"/chat/{active.id}" if active else "/chat", status_code=303)
 
 
 @router.get("/chat/{room_id}")

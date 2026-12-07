@@ -392,7 +392,10 @@
       const response = await fetch(`/chat/sidebar?current=${ROOM}`, { signal: controller.signal });
       if (!response.ok || response.redirected) return;
       const html = await response.text();
-      if (!controller.signal.aborted) sidebar.innerHTML = html;
+      if (!controller.signal.aborted) {
+        sidebar.innerHTML = html;
+        window.htmx?.process(sidebar);
+      }
     } finally {
       if (sidebarRequest === controller) sidebarRequest = null;
     }
@@ -412,8 +415,24 @@
     room.querySelector(".chat-preview").textContent = (mine ? "You: " : "") + preview;
     room.querySelector("[data-room-time]").textContent = message.time;
     const row = room.closest("li");
-    const firstRoom = row?.parentElement.firstElementChild.querySelector("[data-chat-room]");
-    if (firstRoom && message.id > Number(firstRoom.dataset.lastMessage)) row.parentElement.prepend(row);
+    const ul = row?.parentElement;
+    if (row && ul) {
+      const pinned = room.dataset.roomPinned === "1";
+      if (pinned) {
+        const firstRoom = ul.firstElementChild?.querySelector("[data-chat-room]");
+        if (firstRoom && (firstRoom.dataset.roomPinned !== "1" || message.id > Number(firstRoom.dataset.lastMessage))) {
+          ul.prepend(row);
+        }
+      } else {
+        const firstUnpinned = [...ul.children].find(
+          (li) => li.querySelector("[data-chat-room]")?.dataset.roomPinned !== "1",
+        );
+        const targetRoom = firstUnpinned?.querySelector("[data-chat-room]");
+        if (firstUnpinned && firstUnpinned !== row && targetRoom && message.id > Number(targetRoom.dataset.lastMessage)) {
+          ul.insertBefore(row, firstUnpinned);
+        }
+      }
+    }
     if (mine || message.room_id === ROOM) return;
     const count = Number(room.dataset.roomUnread) + 1;
     room.dataset.roomUnread = count;

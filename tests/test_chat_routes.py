@@ -486,3 +486,53 @@ def test_filter_save(client, db):
     r = client.post("/school/filter", data={"bad_words": "кот", "exceptions": "", "replacements": " "})
     assert "Enter at least one replacement word" in r.text
     assert [w.word for w in db.query(ReplacementWord)] == ["мяч"]
+
+
+# ---------- закреплённые чаты ----------
+
+
+def test_pin_chat_reorders_list_and_is_per_user(client, db):
+    teacher, group, s1, s2 = _school(db)
+    group_room = chat.group_room(db, group.id)
+    direct1 = chat.direct_room(db, s1.id)
+    direct2 = chat.direct_room(db, s2.id)
+
+    # Сначала сообщение в group_room (старее), затем в direct1 (новее)
+    chat.post_text(db, teacher, group_room, "First in group")
+    chat.post_text(db, s1, direct1, "Newer direct")
+    chat.post_text(db, s2, direct2, "Other direct")
+
+    login_as(client, s1.login)
+    html = client.get("/chat").text
+    assert html.index(f'data-chat-room="{direct1.id}"') < html.index(f'data-chat-room="{group_room.id}"')
+
+    # Закрепляем старую комнату group_room обычным POST -> 303 на /chat
+    r = client.post(f"/chat/{group_room.id}/pin", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/chat"
+
+    html = client.get("/chat").text
+    assert html.index(f'data-chat-room="{group_room.id}"') < html.index(f'data-chat-room="{direct1.id}"')
+    assert f'data-chat-room="{group_room.id}"' in html and 'data-room-pinned="1"' in html
+
+    # Боковая панель тоже показывает закреплённую сверху
+    sb = client.get(f"/chat/sidebar?current={direct1.id}").text
+    assert sb.index(f'data-chat-room="{group_room.id}"') < sb.index(f'data-chat-room="{direct1.id}"')
+
+    # Для другого пользователя (учителя) порядок не изменился
+    with TestClient(app, headers={"Origin": "http://testserver"}) as teacher_client:
+        login_as(teacher_client, teacher.login)
+        t_html = teacher_client.get("/chat").text
+        assert t_html.index(f'data-chat-room="{direct1.id}"') < t_html.index(f'data-chat-room="{group_room.id}"')
+
+    # Открепляем через HTMX с передачей current -> 200 partial с сохранением aria-current="page"
+    hx = client.post(
+        f"/chat/{group_room.id}/pin",
+        data={"current": str(direct1.id)},
+        headers={"HX-Request": "true"},
+    )
+    assert hx.status_code == 200
+    assert f'href="/chat/{direct1.id}" aria-current="page"' in hx.text
+    assert hx.text.index(f'data-chat-room="{direct1.id}"') < hx.text.index(f'data-chat-room="{group_room.id}"')
+
+    # Чужую комнату закрепить нельзя -> 404
+    assert client.post(f"/chat/{direct2.id}/pin", follow_redirects=False).status_code == 404

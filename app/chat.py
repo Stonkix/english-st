@@ -16,7 +16,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as DbSession, selectinload
 
 from app.images import delete_media
-from app.models import ChatMessage, ChatReaction, ChatReadMark, ChatRoom, Group, User
+from app.models import ChatMessage, ChatPin, ChatReaction, ChatReadMark, ChatRoom, Group, User
 from app.profanity import clean_text, load_filter
 from app.templating import avatar_url
 from app.timeutil import MOSCOW, utcnow
@@ -432,3 +432,29 @@ def unread_counts(db: DbSession, user: User, room_ids: list[int]) -> dict[int, i
 
 def unread_total(db: DbSession, user: User) -> int:
     return sum(unread_counts(db, user, [r.id for r in rooms_for(db, user)]).values())
+
+
+# ---------- закреплённые комнаты ----------
+
+
+def pinned_room_ids(db: DbSession, user_id: int, room_ids: list[int]) -> set[int]:
+    if not room_ids:
+        return set()
+    return set(db.scalars(
+        select(ChatPin.room_id).where(ChatPin.user_id == user_id, ChatPin.room_id.in_(room_ids))
+    ))
+
+
+def toggle_pin(db: DbSession, user_id: int, room_id: int) -> bool:
+    """Закрепляет или открепляет комнату для пользователя. Возвращает новое состояние."""
+    existing = db.get(ChatPin, (room_id, user_id))
+    if existing is not None:
+        db.delete(existing)
+        db.commit()
+        return False
+    db.add(ChatPin(room_id=room_id, user_id=user_id))
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+    return True

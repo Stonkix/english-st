@@ -845,6 +845,26 @@ details > summary { font-weight: 800; cursor: pointer; padding: 6px 0; }
 
 /* ---------- Чат: список комнат ---------- */
 .chat-list-page h1 { margin-bottom: 16px; }
+.chat-room-row { display: flex; align-items: stretch; }
+.chat-room-row.is-pinned { background: #F4FAFF; }
+.chat-room-link { flex: 1; min-width: 0; }
+.chat-pin-form { display: flex; align-items: center; padding-right: 8px; flex: none; margin: 0; }
+.chat-pin-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--faint);
+  cursor: pointer;
+}
+.chat-pin-btn:hover, .chat-pin-btn:focus-visible { background: var(--bg-soft); color: var(--blue); }
+.chat-pin-btn.is-pinned { background: var(--blue-light); color: var(--blue); }
+.chat-pin-btn.is-pinned:hover { background: #CBEBFF; color: var(--blue-dark); }
 .avatar-group { background: var(--green); }
 .avatar-sm { width: 36px; height: 36px; font-size: 14px; }
 .chat-preview { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -884,6 +904,9 @@ details > summary { font-weight: 800; cursor: pointer; padding: 6px 0; }
   }
   .chat-room-sidebar h2 { margin: 0 8px 12px; }
   .chat-room-sidebar .list-item { gap: 8px; padding-inline: 8px; }
+  .chat-room-sidebar .chat-pin-form { padding-right: 4px; }
+  .chat-room-sidebar .chat-pin-btn { width: 32px; height: 32px; }
+  .chat-room-sidebar .chat-room-row:has([aria-current="page"]),
   .chat-room-sidebar [aria-current="page"] { background: var(--blue-light); }
 }
 @media (width < 900px) {
