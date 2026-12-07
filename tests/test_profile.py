@@ -25,17 +25,17 @@ def test_profile_requires_login(client):
     assert r.status_code == 303 and r.headers["location"] == "/login"
 
 
-def test_profile_shows_name_read_only(client, db):
+def test_profile_shows_name_with_inline_edit(client, db):
     make_user(db, login="kid", first_name="Маша", last_name="Лисицына")
     login_as(client, "kid")
     r = client.get("/profile")
     assert r.status_code == 200
     assert "Маша Лисицына" in r.text and "kid" in r.text
-    assert 'name="first_name"' not in r.text and 'name="last_name"' not in r.text
-    assert 'aria-label="Edit name"' not in r.text
+    assert 'aria-label="Edit name"' in r.text and "data-edit-form" in r.text
     assert ">МЛ<" in r.text.replace(" ", "").replace("\n", "")  # без фото — кружок с инициалами
     assert 'class="avatar avatar-lg profile-avatar-picker"' in r.text and "data-avatar-upload" in r.text
-    assert "Add photo" in r.text and "Ask your teacher to update your name." not in r.text
+    assert "Add photo" in r.text and "Edit name" in r.text  # только aria-label/title у карандашика, не кнопка в Settings
+    assert ">Edit name<" not in r.text
     assert "Sign out" in r.text
 
 
@@ -394,8 +394,9 @@ def test_teacher_can_edit_name_from_profile(client, db):
     response = client.post("/profile/name", data={"first_name": " Mia ", "last_name": "Stone"})
     assert "Name updated" in response.text and "Mia Stone" in response.text
     login_as(client, student.login)
-    assert 'aria-label="Edit name"' not in client.get("/profile").text
-    assert client.post("/profile/name", data={"first_name": "Alex", "last_name": "Stone"}).status_code == 403
+    assert 'aria-label="Edit name"' in client.get("/profile").text
+    student_resp = client.post("/profile/name", data={"first_name": "Alex", "last_name": "Stone"})
+    assert "Name updated" in student_resp.text and "Alex Stone" in student_resp.text
 
 
 def test_user_can_edit_bio_and_visit_classmate_or_teacher_profile(client, db):

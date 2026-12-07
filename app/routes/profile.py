@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session as DbSession
 
 from app import pets, push, stamps
 from app.accounts import bio_errors, clean_bio, name_errors
-from app.auth.deps import require_role, require_user
+from app.auth.deps import require_user
 from app.auth.passwords import check_password, hash_password, new_password_errors
 from app.auth.sessions import COOKIE_NAME, revoke_user_sessions
 from app.avatars import BAD_IMAGE, avatar_locked, lock_message, read_photo, replace_avatar, student_remove_avatar
@@ -68,7 +68,7 @@ def user_profile(user_id: Id, request: Request, user: User = Depends(require_use
 @router.post("/profile/name")
 def change_name(
     request: Request, first_name: str = Form(""), last_name: str = Form(""),
-    user: User = Depends(require_role("teacher")), db: DbSession = Depends(get_db),
+    user: User = Depends(require_user), db: DbSession = Depends(get_db),
 ):
     first_name, last_name = first_name.strip(), last_name.strip()
     errors = name_errors(first_name, last_name, db)
