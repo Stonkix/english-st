@@ -59,7 +59,8 @@ def test_holiday_garland_and_toggles(client, db):
     profile = client.get("/profile")
     assert profile.status_code == 200
     assert 'class="holiday-garland"' in profile.text
-    assert "data-garland-off" in profile.text
+    assert "data-garland-off" not in profile.text
     assert "data-garland-toggle" in profile.text
     assert "data-garland-checkbox" in profile.text
+    assert "Holiday vibe" in profile.text
     assert "englishst:garland" in profile.text

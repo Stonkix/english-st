@@ -674,7 +674,7 @@ function syncGarlandControls() {
   document.querySelectorAll("[data-garland-toggle]").forEach((btn) => {
     btn.setAttribute("aria-pressed", String(on));
     const label = btn.querySelector("[data-garland-label]");
-    if (label) label.textContent = on ? "Holiday lights: On" : "Holiday lights: Off";
+    if (label) label.textContent = on ? "Holiday vibe: On" : "Holiday vibe: Off";
   });
 }
 
@@ -689,9 +689,7 @@ function setGarland(enabled) {
 document.addEventListener("click", (event) => {
   const target = event.target;
   if (!(target instanceof Element)) return;
-  if (target.closest("[data-garland-off]")) {
-    setGarland(false);
-  } else if (target.closest("[data-garland-toggle]")) {
+  if (target.closest("[data-garland-toggle]")) {
     setGarland(!isGarlandOn());
   }
 });

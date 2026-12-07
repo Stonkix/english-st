@@ -1508,7 +1508,6 @@ a.stamp-balances:active { background: var(--bg-soft); }
   display: flex;
   justify-content: space-around;
   align-items: flex-start;
-  padding-right: 36px;
   view-transition-name: holiday-garland;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='14' viewBox='0 0 120 14'%3E%3Cpath d='M0 2 Q60 14 120 2' fill='none' stroke='%232f5e3e' stroke-width='2.2'/%3E%3C/svg%3E");
   background-repeat: repeat-x;
@@ -1550,30 +1549,7 @@ a.stamp-balances:active { background: var(--bg-soft); }
   50% { opacity: .48; filter: brightness(.88); }
 }
 
-.garland-dismiss {
-  position: fixed;
-  top: max(4px, env(safe-area-inset-top));
-  right: max(8px, env(safe-area-inset-right));
-  z-index: 26;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: 1px solid var(--border);
-  border-radius: 50%;
-  background: rgb(255 255 255 / 92%);
-  color: var(--muted);
-  font-size: 16px;
-  line-height: 1;
-  cursor: pointer;
-  box-shadow: 0 2px 6px rgb(0 0 0 / 10%);
-}
-.garland-dismiss:hover { background: #fff; color: var(--text); border-color: var(--faint); }
-
-html.garland-off .holiday-garland,
-html.garland-off .garland-dismiss { display: none; }
+html.garland-off .holiday-garland { display: none; }
 
 html:not(.garland-off) .page { padding-top: 38px; }
 html:not(.garland-off) .chat-top { padding-top: 26px; }
