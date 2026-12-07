@@ -50,3 +50,16 @@ def test_htmx_tab_navigation_redirects_after_session_ends(client):
     response = client.get("/profile", headers={"HX-Request": "true", "HX-Boosted": "true"})
     assert response.status_code == 200
     assert response.headers["HX-Redirect"] == "/login"
+
+
+def test_holiday_garland_and_toggles(client, db):
+    make_user(db, login="festive_kid")
+    login_as(client, "festive_kid")
+
+    profile = client.get("/profile")
+    assert profile.status_code == 200
+    assert 'class="holiday-garland"' in profile.text
+    assert "data-garland-off" in profile.text
+    assert "data-garland-toggle" in profile.text
+    assert "data-garland-checkbox" in profile.text
+    assert "englishst:garland" in profile.text

@@ -4,6 +4,19 @@
 {% block content %}
 <section class="page chat-list-page">
   <div class="social-heading"><h1>Chats</h1><a class="btn btn-primary" href="/chat/new">New chat</a></div>
+  {% set vapid_key = push_public_key() %}
+  {% if vapid_key %}
+  <section class="card chat-push-banner" data-chat-push-banner data-vapid-key="{{ vapid_key }}" hidden aria-label="Notifications">
+    <div class="chat-push-banner-body">
+      <strong>Turn on notifications?</strong>
+      <p class="muted" data-banner-text>Get alerts for new messages and pet care reminders.</p>
+    </div>
+    <div class="chat-push-banner-actions">
+      <button class="btn btn-primary btn-sm" type="button" data-banner-enable>Turn on</button>
+      <button class="btn btn-secondary btn-sm" type="button" data-banner-dismiss>Not now</button>
+    </div>
+  </section>
+  {% endif %}
   {% include "partials/chat_rooms.html" %}
 </section>
 {% endblock %}

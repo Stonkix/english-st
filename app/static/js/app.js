@@ -112,6 +112,8 @@ if (tabNavigation) {
     initPetCarousels(main);
     initInlineEdit(main);
     initPushControls(main);
+    initChatPushBanner(main);
+    syncGarlandControls();
     main.focus({ preventScroll: true });
   });
 }
@@ -593,99 +595,113 @@ function initPushControls(root) {
   });
 }
 
-// ---------- Приглашение включить уведомления при входе ----------
-function initPushPrompt() {
-  const stack = document.getElementById("toast-stack");
-  const vapidKey = stack?.dataset.vapidKey || "";
-  if (!stack || !vapidKey) return;
-  if (location.pathname === "/profile" || location.pathname.startsWith("/daily/play")) return;
-  if (pushBrowserBlockReason() || Notification.permission === "denied") return;
+// ---------- Плашка включения уведомлений во вкладке чатов ----------
+function initChatPushBanner(root) {
+  root.querySelectorAll("[data-chat-push-banner]").forEach((banner) => {
+    if (banner.dataset.bannerReady === "1") return;
+    banner.dataset.bannerReady = "1";
+    const vapidKey = banner.dataset.vapidKey || "";
+    const textEl = banner.querySelector("[data-banner-text]");
+    const enableBtn = banner.querySelector("[data-banner-enable]");
+    const dismissBtn = banner.querySelector("[data-banner-dismiss]");
+    const actionsEl = banner.querySelector(".chat-push-banner-actions");
+    if (!vapidKey || !enableBtn || !dismissBtn) return;
+    if (pushBrowserBlockReason() || Notification.permission === "denied") return;
 
-  const DISMISS_KEY = "englishst:push-prompt-dismissed";
-  const DISMISS_MS = 7 * 24 * 60 * 60 * 1000;
-  try {
-    const dismissedAt = Number(localStorage.getItem(DISMISS_KEY) || "0");
-    if (dismissedAt && Date.now() - dismissedAt < DISMISS_MS) return;
-  } catch {
-    // Без localStorage всё равно покажем один раз в рамках страницы
-  }
-
-  const rememberDismiss = () => {
+    const DISMISS_KEY = "englishst:push-prompt-dismissed";
+    const DISMISS_MS = 7 * 24 * 60 * 60 * 1000;
     try {
-      localStorage.setItem(DISMISS_KEY, String(Date.now()));
-    } catch {}
-  };
+      const dismissedAt = Number(localStorage.getItem(DISMISS_KEY) || "0");
+      if (dismissedAt && Date.now() - dismissedAt < DISMISS_MS) return;
+    } catch {
+      // Без localStorage всё равно покажем плашку
+    }
 
-  navigator.serviceWorker.ready.then(async (reg) => {
-    const existing = await reg.pushManager.getSubscription();
-    if (existing) return;
-    if (stack.querySelector("[data-push-prompt]")) return;
-
-    const card = document.createElement("div");
-    card.className = "toast-card toast-prompt";
-    card.dataset.pushPrompt = "1";
-    card.setAttribute("role", "dialog");
-    card.setAttribute("aria-label", "Turn on notifications");
-
-    const bodyWrap = document.createElement("div");
-    bodyWrap.className = "toast-body";
-    const title = document.createElement("strong");
-    title.textContent = "Turn on notifications?";
-    const desc = document.createElement("span");
-    desc.textContent = "Get alerts for new messages and pet care reminders.";
-    const actions = document.createElement("div");
-    actions.className = "toast-actions";
-
-    const enableBtn = document.createElement("button");
-    enableBtn.type = "button";
-    enableBtn.className = "btn btn-primary btn-sm";
-    enableBtn.textContent = "Turn on";
-
-    const laterBtn = document.createElement("button");
-    laterBtn.type = "button";
-    laterBtn.className = "btn btn-secondary btn-sm";
-    laterBtn.textContent = "Not now";
-
-    const closeBtn = document.createElement("button");
-    closeBtn.type = "button";
-    closeBtn.className = "toast-close";
-    closeBtn.setAttribute("aria-label", "Dismiss notification prompt");
-    closeBtn.textContent = "×";
-
-    const dismiss = () => {
-      rememberDismiss();
-      card.remove();
+    const rememberDismiss = () => {
+      try {
+        localStorage.setItem(DISMISS_KEY, String(Date.now()));
+      } catch {}
     };
-    laterBtn.addEventListener("click", dismiss);
-    closeBtn.addEventListener("click", dismiss);
+
+    dismissBtn.addEventListener("click", () => {
+      rememberDismiss();
+      banner.hidden = true;
+    });
 
     enableBtn.addEventListener("click", async () => {
       enableBtn.disabled = true;
-      laterBtn.disabled = true;
+      dismissBtn.disabled = true;
       try {
         const result = await enablePushOnDevice(vapidKey);
-        desc.textContent = result.message;
         if (result.ok) {
-          actions.remove();
-          setTimeout(() => card.remove(), 2500);
+          if (textEl) textEl.textContent = "Notifications are on for this device!";
+          if (actionsEl) actionsEl.hidden = true;
+          setTimeout(() => { banner.hidden = true; }, 2500);
         } else {
+          if (textEl) textEl.textContent = result.message;
           enableBtn.disabled = result.denied;
-          laterBtn.disabled = false;
+          dismissBtn.disabled = false;
           if (result.denied) rememberDismiss();
         }
       } catch (err) {
-        desc.textContent = err.message || "Could not enable notifications on this device.";
+        if (textEl) textEl.textContent = err.message || "Could not enable notifications on this device.";
         enableBtn.disabled = false;
-        laterBtn.disabled = false;
+        dismissBtn.disabled = false;
       }
     });
 
-    actions.append(enableBtn, laterBtn);
-    bodyWrap.append(title, desc, actions);
-    card.append(bodyWrap, closeBtn);
-    stack.append(card);
-  }).catch(() => {});
+    navigator.serviceWorker.ready.then(async (reg) => {
+      const existing = await reg.pushManager.getSubscription();
+      if (!existing && banner.isConnected) {
+        banner.hidden = false;
+      }
+    }).catch(() => {});
+  });
 }
+
+// ---------- Праздничная гирлянда ----------
+const GARLAND_KEY = "englishst:garland";
+
+function isGarlandOn() {
+  return !document.documentElement.classList.contains("garland-off");
+}
+
+function syncGarlandControls() {
+  const on = isGarlandOn();
+  document.querySelectorAll("[data-garland-checkbox]").forEach((input) => {
+    input.checked = on;
+  });
+  document.querySelectorAll("[data-garland-toggle]").forEach((btn) => {
+    btn.setAttribute("aria-pressed", String(on));
+    const label = btn.querySelector("[data-garland-label]");
+    if (label) label.textContent = on ? "Holiday lights: On" : "Holiday lights: Off";
+  });
+}
+
+function setGarland(enabled) {
+  document.documentElement.classList.toggle("garland-off", !enabled);
+  try {
+    localStorage.setItem(GARLAND_KEY, enabled ? "on" : "off");
+  } catch {}
+  syncGarlandControls();
+}
+
+document.addEventListener("click", (event) => {
+  const target = event.target;
+  if (!(target instanceof Element)) return;
+  if (target.closest("[data-garland-off]")) {
+    setGarland(false);
+  } else if (target.closest("[data-garland-toggle]")) {
+    setGarland(!isGarlandOn());
+  }
+});
+
+document.addEventListener("change", (event) => {
+  const input = event.target;
+  if (input instanceof HTMLInputElement && input.hasAttribute("data-garland-checkbox")) {
+    setGarland(input.checked);
+  }
+});
 
 // ---------- PWA: service worker кэширует только статику (см. static/js/sw.js) ----------
 if ("serviceWorker" in navigator) {
@@ -700,5 +716,6 @@ initLoginSuggest();
 initPetCarousels(document);
 initInlineEdit(document);
 initPushControls(document);
-initPushPrompt();
+initChatPushBanner(document);
+syncGarlandControls();
 initLiveNotifications();

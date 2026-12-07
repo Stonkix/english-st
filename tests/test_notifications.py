@@ -68,6 +68,7 @@ def test_subscribe_disabled_without_vapid(client, db):
     r = client.post("/notifications/subscribe", json={"endpoint": SAMPLE_ENDPOINT, "keys": SAMPLE_KEYS})
     assert r.status_code == 503
     assert "error" in r.json()
+    assert "data-chat-push-banner" not in client.get("/chat").text
 
 
 def test_subscribe_rejects_untrusted_endpoint(client, db, vapid_enabled):
@@ -138,10 +139,12 @@ def test_profile_notification_preferences(client, db, vapid_enabled):
     assert f'data-vapid-key="{public}"' in r.text
     assert 'name="messages"' in r.text and 'name="pet_care"' in r.text
 
-    # На главной странице также передаётся data-vapid-key в #toast-stack для всплывающего предложения включить push
-    home = client.get("/")
-    assert home.status_code == 200
-    assert f'id="toast-stack"' in home.text and f'data-vapid-key="{public}"' in home.text
+    # Во вкладке чатов рендерится скрытая плашка включения уведомлений над списком комнат
+    chats = client.get("/chat")
+    assert chats.status_code == 200
+    assert "data-chat-push-banner" in chats.text
+    assert f'data-vapid-key="{public}"' in chats.text
+    assert chats.text.index("data-chat-push-banner") < chats.text.index("No chats yet")
 
     r = client.post("/profile/notifications", data={"messages": "1"}, follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"] == "/profile?notifications=saved#notifications"
